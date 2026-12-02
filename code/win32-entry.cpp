@@ -1,21 +1,22 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <windows.h>
-#include <winnt.h>
 #include <xaudio2.h>
 #include <xinput.h>
+
+#include "game.cpp"
 
 #define internal static
 #define global_variable static
 
-struct Bitmap {
+struct Win32Bitmap {
   BITMAPINFO info;
   void *memory;
   uint32_t width = 0;
   uint32_t height = 0;
   static const uint32_t bit_per_pixel = 32; // should be multiple of 8.
 };
-Bitmap g_bitmap = {};
+Win32Bitmap g_bitmap = {};
 
 struct Dimensions {
   uint32_t width;
@@ -97,7 +98,7 @@ global_variable const uint32_t g_AUDIO_LENGTH = 2; // in seconds.
 global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
     g_AUDIO_SAMPLE_RATE * g_AUDIO_CHANNEL * g_AUDIO_BIT_PER_SAMPLE *
     g_AUDIO_LENGTH / 8;
-global_variable BYTE pAudioData[g_AUDIO_DATA_SIZEBY] = {0xF7};
+global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
 
 internal void Win32InitXAudio2(void) {
   Win32LoadXAudio2();
@@ -106,6 +107,7 @@ internal void Win32InitXAudio2(void) {
   HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   if (SUCCEEDED(hr)) {
     IXAudio2 *xaudio2;
+
     if (S_OK == XAudio2Create(&xaudio2, 0, XAUDIO2_DEFAULT_PROCESSOR)) {
       // IXAUDIO2 CREATED SUCCESFULLY
       IXAudio2MasteringVoice *p_masterVoice;
@@ -116,7 +118,7 @@ internal void Win32InitXAudio2(void) {
         XAUDIO2_BUFFER xBuffer = {};
         xBuffer.Flags = 0;
         xBuffer.AudioBytes = g_AUDIO_DATA_SIZEBY;
-        xBuffer.pAudioData = pAudioData;
+        xBuffer.pAudioData = gp_AudioData;
         xBuffer.PlayBegin = 0;
         xBuffer.PlayLength = 0;
         xBuffer.LoopBegin = 0;
@@ -139,16 +141,9 @@ internal void Win32InitXAudio2(void) {
                                         (WAVEFORMATEX *)&waveFormat);
         if (S_OK == hr) {
           // SOURCE VOICE CREATED.
-          int16_t *samples = (int16_t *)pAudioData;
-          uint32_t frames = g_AUDIO_SAMPLE_RATE * g_AUDIO_LENGTH;
-          for (uint32_t i = 0; i < frames; ++i) {
-            int16_t v = ((i / 48) % 2) ? 8000 : -8000; // ~500 Hz
-            samples[2 * i + 0] = v;
-            samples[2 * i + 1] = v;
-          }
-          
           p_sourceVoice->SubmitSourceBuffer(&xBuffer);
           p_sourceVoice->Start(0);
+
           PrintDebugString("Everything created successfully", 0);
         } else {
           PrintDebugString("source voice creation failed", hr);
@@ -169,6 +164,16 @@ internal void Win32InitXAudio2(void) {
   }
 }
 
+void GenerateSound(void) {
+  int16_t *samples = (int16_t *)gp_AudioData;
+  uint32_t frames = g_AUDIO_SAMPLE_RATE * g_AUDIO_LENGTH;
+  for (uint32_t i = 0; i < frames; ++i) {
+    int16_t v = ((i / 48) % 2) ? 8000 : -8000; // ~500 Hz
+    samples[2 * i + 0] = v;
+    samples[2 * i + 1] = v;
+  }
+}
+
 internal Dimensions Win32GetClientDimensions(HWND hWindow) {
   RECT clientRect;
   GetClientRect(hWindow, &clientRect);
@@ -178,26 +183,6 @@ internal Dimensions Win32GetClientDimensions(HWND hWindow) {
   return dimensions;
 }
 
-void RenderCoolGradient(uint32_t offsetX, uint32_t offsetY) {
-  if (!g_bitmap.memory) {
-    return;
-  }
-
-  const uint32_t BYTE_PER_PIXEL = g_bitmap.bit_per_pixel / 8;
-  static_assert(BYTE_PER_PIXEL == 4,
-                "This loop assumes every pixel is 32bit(4byte) long.");
-
-  for (int y = 0; y < g_bitmap.height; y++) {
-    uint32_t *p_rowBegin = (uint32_t *)g_bitmap.memory;
-    p_rowBegin += y * g_bitmap.width;
-
-    for (int x = 0; x < g_bitmap.width; x++) {
-      // 0x xxrrggbb
-      *(p_rowBegin + x) = ((uint32_t)0 | (uint8_t)(x + offsetX)) |
-                          ((uint8_t)(y + offsetY) << 8) | ((uint8_t)0 << 8);
-    }
-  }
-}
 
 internal void Win32ResizeDIBSection(int width, int height) {
   if (g_bitmap.memory) {
@@ -227,7 +212,13 @@ internal void Win32ResizeDIBSection(int width, int height) {
 
 internal void Win32UpdateWindow(HDC hdc, RECT *clientRect, int x = 0, int y = 0,
                                 int width = 0, int height = 0) {
-  RenderCoolGradient(g_offsetX, g_offsetY);
+
+  GameBitmap gameBitmap = {};
+  gameBitmap.memory = g_bitmap.memory;
+  gameBitmap.width = g_bitmap.width;
+  gameBitmap.height = g_bitmap.height;
+  GameUpdateAndRender(&gameBitmap, g_offsetX, g_offsetY);
+  
   int clientWidth = clientRect->right - clientRect->left;
   int clientHeight = clientRect->bottom - clientRect->top;
   StretchDIBits(hdc, 0, 0, clientWidth, clientHeight, 0, 0, g_bitmap.width,
@@ -318,7 +309,6 @@ LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
   }
   default: {
     result = DefWindowProc(hWindow, message, wParam, lParam);
-    // OutputDebugString("WM_DEFAULT");
   }
   }
 
@@ -329,6 +319,10 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
                       int cmdshow) {
   Win32InitXAudio2();
   Win32LoadXInput();
+
+  LARGE_INTEGER queryPerformanceFreqStruct;
+  QueryPerformanceFrequency(&queryPerformanceFreqStruct);
+  int64_t queryPerformanceFreq = queryPerformanceFreqStruct.QuadPart;
 
   WNDCLASS windowClass = {};
   windowClass.style = CS_OWNDC | CS_VREDRAW | CS_HREDRAW;
@@ -361,15 +355,18 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   if (!windowHandle) {
     // Something went wrong.
     DWORD Error = GetLastError();
-    char Buffer[256];
-    wsprintfA(Buffer, "CreateWindowEx failed, error code: %lu\n", Error);
-    OutputDebugStringA(Buffer);
+    PrintDebugString("CreateWindowEx failed", Error);
     exit(1);
   }
 
   Dimensions clientWindowDimensions = Win32GetClientDimensions(windowHandle);
   Win32ResizeDIBSection(clientWindowDimensions.width,
                         clientWindowDimensions.height);
+
+  LARGE_INTEGER lastCounter;
+  QueryPerformanceCounter(&lastCounter);
+
+  uint64_t lastCycle = __rdtsc();
 
   // Game loop
   MSG msg = {};
@@ -440,11 +437,37 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
       }
     }
 
+    // Generate image
     HDC dc = GetDC(windowHandle);
     RECT clientRect;
     GetClientRect(windowHandle, &clientRect);
     Win32UpdateWindow(dc, &clientRect);
     ReleaseDC(windowHandle, dc);
+
+    // Generate sound
+    // GenerateSound();
+
+    // Calculate time elapsed for single loop iteration in milisecons and
+    // calculate FPS and how many mega cpu clock cycle is spent for single
+    // iteration.
+    LARGE_INTEGER endCounter;
+    QueryPerformanceCounter(&endCounter);
+
+    uint64_t endCycle = __rdtsc();
+    uint64_t deltaCycle = endCycle - lastCycle;
+    float megaDeltaCycle = (float)deltaCycle / (1000.0f * 1000.0f);
+    lastCycle = endCycle;
+
+    int64_t counterDelta = endCounter.QuadPart - lastCounter.QuadPart;
+    float MSPerFrame =
+        (1000.0f) * (float)counterDelta / (float)queryPerformanceFreq;
+    uint32_t FPS = queryPerformanceFreq / counterDelta;
+
+    char buffer[256];
+    sprintf(buffer, " %.02f ms/f -- %d f/s -- %.02f MC/f \n", MSPerFrame, FPS,
+            megaDeltaCycle);
+    OutputDebugString(buffer);
+    lastCounter = endCounter;
   }
 
   return 0;
