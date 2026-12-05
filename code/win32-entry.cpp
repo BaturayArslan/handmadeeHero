@@ -1,53 +1,22 @@
-#include "list.h"
-#include <stdint.h>
-#include <stdio.h>
-#include <windows.h>
-#include <xaudio2.h>
-#include <xinput.h>
-
-#define internal static
-#define global_variable static
-#define local_persist static
+#include "win32-entry.h"
 
 #include "game.cpp"
 
-struct Win32Bitmap {
-  BITMAPINFO info;
-  void *memory;
-  uint32_t width = 0;
-  uint32_t height = 0;
-  static const uint32_t bit_per_pixel = 32; // should be multiple of 8.
-};
-Win32Bitmap g_bitmap = {};
-
-struct Dimensions {
-  uint32_t width;
-  uint32_t height;
-};
-
+global_variable Win32Bitmap g_bitmap = {};
 global_variable bool g_running = false;
-InputList *g_inputQueue = MakeInputList(10);
-
-// #define X_INPUT_GET_STATE(name)                                                \
-//   DWORD WINAPI name(DWORD dwUserIndex, XINPUT_STATE *pState)
-// typedef X_INPUT_GET_STATE(x_input_get_state);
-// X_INPUT_GET_STATE(XInputGetStateStub) { return 0; }
-// global_variable x_input_get_state *XInputGetState_ = XInputGetStateStub;
-// #define XInputGetState XInputGetState_
-
-// #define X_INPUT_SET_STATE(name)                                                \
-//   DWORD WINAPI name(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration)
-// typedef X_INPUT_SET_STATE(x_input_set_state);
-// X_INPUT_SET_STATE(XInputSetStateStub) { return 0; }
-// global_variable x_input_set_state *XInputSetState_ = XInputSetStateStub;
-// #define XInputSetState XInputSetState_
-
-typedef DWORD WINAPI x_input_get_state(DWORD dwUserIndex, XINPUT_STATE *pState);
-typedef DWORD WINAPI x_input_set_state(DWORD dwUserIndex,
-                                       XINPUT_VIBRATION *pVibration);
-
+global_variable InputList *g_inputQueue = MakeInputList(10);
 global_variable x_input_get_state *XInputGetState_;
 global_variable x_input_set_state *XInputSetState_;
+global_variable x_audio2_create *XAudio2Create_;
+global_variable const uint32_t g_AUDIO_SAMPLE_RATE = 48000;
+global_variable const uint32_t g_AUDIO_CHANNEL = 2;
+global_variable const uint32_t g_AUDIO_BIT_PER_SAMPLE = 16;
+global_variable const uint32_t g_AUDIO_LENGTH = 2; // in seconds.
+global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
+    g_AUDIO_SAMPLE_RATE * g_AUDIO_CHANNEL * g_AUDIO_BIT_PER_SAMPLE *
+    g_AUDIO_LENGTH / 8;
+global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
+
 
 internal void Win32LoadXInput() {
   HMODULE hModule = LoadLibrary("xinput1_3.dll");
@@ -83,23 +52,11 @@ internal void PrintDebugString(const char *message, int errorCode) {
   OutputDebugString(buffer);
 }
 
-typedef HRESULT x_audio2_create(IXAudio2 **ppXAudio2, UINT32 Flags,
-                                XAUDIO2_PROCESSOR XAudio2Processor);
-global_variable x_audio2_create *XAudio2Create_;
 internal void Win32LoadXAudio2(void) {
   HMODULE hModule = LoadLibrary("xaudio2_9redist.dll");
   XAudio2Create_ = (x_audio2_create *)GetProcAddress(hModule, "XAudio2Create");
 }
-#define XAudio2Create XAudio2Create_
 
-global_variable const uint32_t g_AUDIO_SAMPLE_RATE = 48000;
-global_variable const uint32_t g_AUDIO_CHANNEL = 2;
-global_variable const uint32_t g_AUDIO_BIT_PER_SAMPLE = 16;
-global_variable const uint32_t g_AUDIO_LENGTH = 2; // in seconds.
-global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
-    g_AUDIO_SAMPLE_RATE * g_AUDIO_CHANNEL * g_AUDIO_BIT_PER_SAMPLE *
-    g_AUDIO_LENGTH / 8;
-global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
 
 internal void Win32InitXAudio2(void) {
   Win32LoadXAudio2();
