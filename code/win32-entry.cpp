@@ -1,13 +1,15 @@
+#include "list.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <windows.h>
 #include <xaudio2.h>
 #include <xinput.h>
 
-#include "game.cpp"
-
 #define internal static
 #define global_variable static
+#define local_persist static
+
+#include "game.cpp"
 
 struct Win32Bitmap {
   BITMAPINFO info;
@@ -24,8 +26,7 @@ struct Dimensions {
 };
 
 global_variable bool g_running = false;
-global_variable uint32_t g_offsetX = 0;
-global_variable uint32_t g_offsetY = 0;
+InputList *g_inputQueue = MakeInputList(10);
 
 // #define X_INPUT_GET_STATE(name)                                                \
 //   DWORD WINAPI name(DWORD dwUserIndex, XINPUT_STATE *pState)
@@ -164,16 +165,6 @@ internal void Win32InitXAudio2(void) {
   }
 }
 
-void GenerateSound(void) {
-  int16_t *samples = (int16_t *)gp_AudioData;
-  uint32_t frames = g_AUDIO_SAMPLE_RATE * g_AUDIO_LENGTH;
-  for (uint32_t i = 0; i < frames; ++i) {
-    int16_t v = ((i / 48) % 2) ? 8000 : -8000; // ~500 Hz
-    samples[2 * i + 0] = v;
-    samples[2 * i + 1] = v;
-  }
-}
-
 internal Dimensions Win32GetClientDimensions(HWND hWindow) {
   RECT clientRect;
   GetClientRect(hWindow, &clientRect);
@@ -182,7 +173,6 @@ internal Dimensions Win32GetClientDimensions(HWND hWindow) {
   Dimensions dimensions = {width, height};
   return dimensions;
 }
-
 
 internal void Win32ResizeDIBSection(int width, int height) {
   if (g_bitmap.memory) {
@@ -213,12 +203,6 @@ internal void Win32ResizeDIBSection(int width, int height) {
 internal void Win32UpdateWindow(HDC hdc, RECT *clientRect, int x = 0, int y = 0,
                                 int width = 0, int height = 0) {
 
-  GameBitmap gameBitmap = {};
-  gameBitmap.memory = g_bitmap.memory;
-  gameBitmap.width = g_bitmap.width;
-  gameBitmap.height = g_bitmap.height;
-  GameUpdateAndRender(&gameBitmap, g_offsetX, g_offsetY);
-  
   int clientWidth = clientRect->right - clientRect->left;
   int clientHeight = clientRect->bottom - clientRect->top;
   StretchDIBits(hdc, 0, 0, clientWidth, clientHeight, 0, 0, g_bitmap.width,
@@ -252,27 +236,11 @@ LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
     // 01(repated down), 00(pressed)
     bool isUp = ((lParam & (1 << 31)) != 0);
     bool wasUp((lParam & (1 << 30)) != 0);
-    if ((isUp == false && wasUp == false) || (isUp == false && wasUp == true)) {
-      if (VKCode == 'A') {
-        g_offsetX += 10;
-      }
-      if (VKCode == 'S') {
-        g_offsetY -= 10;
-      }
-      if (VKCode == 'D') {
-        g_offsetX -= 10;
-      }
-      if (VKCode == 'Q') {
-      }
-      if (VKCode == 'W') {
-        g_offsetY += 10;
-      }
-      if (VKCode == 'E') {
-      }
-      if (VKCode == VK_ESCAPE) {
-      }
-      if (VKCode == VK_SPACE) {
-      }
+    if (isUp == false) {
+      Input input = {};
+      input.isPressed = !isUp;
+      input.digital.key = VKCode;
+      AddInputList(g_inputQueue, &input);
     }
 
     break;
@@ -324,6 +292,11 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   QueryPerformanceFrequency(&queryPerformanceFreqStruct);
   int64_t queryPerformanceFreq = queryPerformanceFreqStruct.QuadPart;
 
+  LARGE_INTEGER lastCounter;
+  QueryPerformanceCounter(&lastCounter);
+
+  uint64_t lastCycle = __rdtsc();
+
   WNDCLASS windowClass = {};
   windowClass.style = CS_OWNDC | CS_VREDRAW | CS_HREDRAW;
   windowClass.lpfnWndProc = Win32MainWindowCallback;
@@ -362,11 +335,6 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   Dimensions clientWindowDimensions = Win32GetClientDimensions(windowHandle);
   Win32ResizeDIBSection(clientWindowDimensions.width,
                         clientWindowDimensions.height);
-
-  LARGE_INTEGER lastCounter;
-  QueryPerformanceCounter(&lastCounter);
-
-  uint64_t lastCycle = __rdtsc();
 
   // Game loop
   MSG msg = {};
@@ -407,45 +375,66 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
             (gamepad->wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER);
         WORD isrightShoulderPressed =
             (gamepad->wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER);
+
         WORD isAPressed = (gamepad->wButtons & XINPUT_GAMEPAD_A);
+        if (isAPressed) {
+          Input controllerInput = {CONTROLLER_A, 1};
+          AddInputList(g_inputQueue, &controllerInput);
+        }
+
         WORD isBPressed = (gamepad->wButtons & XINPUT_GAMEPAD_B);
+        if (isBPressed) {
+          Input controllerInput = {CONTROLLER_B, 1};
+          AddInputList(g_inputQueue, &controllerInput);
+        }
+
         WORD isXPressed = (gamepad->wButtons & XINPUT_GAMEPAD_X);
+        if (isXPressed) {
+          Input controllerInput = {CONTROLLER_X, 1};
+          AddInputList(g_inputQueue, &controllerInput);
+        }
+
         WORD isYPressed = (gamepad->wButtons & XINPUT_GAMEPAD_Y);
+        if (isYPressed) {
+          Input controllerInput = {CONTROLLER_Y, 1};
+          AddInputList(g_inputQueue, &controllerInput);
+        }
 
         BYTE leftTriggerValue = gamepad->bLeftTrigger;
         BYTE rightTriggerValue = gamepad->bRightTrigger;
 
         SHORT thumbLeftPosX = gamepad->sThumbLX;
         SHORT thumbLeftPosY = gamepad->sThumbLY;
-        SHORT thumbRighttPosX = gamepad->sThumbRX;
+        SHORT thumbRightPosX = gamepad->sThumbRX;
         SHORT thumbRightPosY = gamepad->sThumbRY;
 
-        if (thumbLeftPosX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) {
-          g_offsetX++;
-        } else if (thumbLeftPosX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) {
-          g_offsetX--;
-        }
-
-        if (thumbLeftPosY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) {
-          g_offsetY--;
-        } else if (thumbLeftPosY < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) {
-          g_offsetY++;
-        }
-
+        Input controllerInput = {};
+        controllerInput.analog = {thumbLeftPosX, thumbLeftPosY, thumbRightPosX,
+                                  thumbRightPosY};
+        controllerInput.isAnalog = 1;
+        AddInputList(g_inputQueue, &controllerInput);
       } else {
         // Controller is not connected
       }
     }
 
-    // Generate image
+    GameBitmap gameBitmap = {};
+    gameBitmap.memory = g_bitmap.memory;
+    gameBitmap.width = g_bitmap.width;
+    gameBitmap.height = g_bitmap.height;
+
+    GameSoundBuffer soundBuffer = {};
+    soundBuffer.samples = gp_AudioData;
+    soundBuffer.sampleRate = g_AUDIO_SAMPLE_RATE;
+    soundBuffer.duration = g_AUDIO_LENGTH;
+
+    GameUpdate(g_inputQueue, &gameBitmap, &soundBuffer);
+
     HDC dc = GetDC(windowHandle);
     RECT clientRect;
     GetClientRect(windowHandle, &clientRect);
     Win32UpdateWindow(dc, &clientRect);
     ReleaseDC(windowHandle, dc);
-
-    // Generate sound
-    // GenerateSound();
 
     // Calculate time elapsed for single loop iteration in milisecons and
     // calculate FPS and how many mega cpu clock cycle is spent for single
