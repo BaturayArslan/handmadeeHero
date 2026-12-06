@@ -1,48 +1,46 @@
-#include <stdint.h>
+#include "simu.h"
 
-#include "game.h"
+void GameUpdate(GameMemory *gameMemory, InputList *inputQueue,
+                GameBitmap *bitmap, GameSoundBuffer *soundBuffer) {
 
-void GameUpdate(InputList *inputQueue, GameBitmap *bitmap,
-                GameSoundBuffer *soundBuffer) {
+  GameState *gameState = (GameState *)gameMemory->permanentMemory;
+#if SIMU_DEBUG
+  Assert(sizeof(GameState) <= gameMemory->permanentMemorySize)
+#endif
 
-  static uint32_t offsetX = 0;
-  static uint32_t offsetY = 0;
-  
-  Input input = {};
+      Input input = {};
   ReverseInputList(inputQueue);
-  while(PopInputList(inputQueue, &input)){
+  while (PopInputList(inputQueue, &input)) {
     if (!input.isAnalog && input.isPressed) {
       if (input.digital.key == 'A') {
-        offsetX += 10;
+        gameState->offsetX += 10;
       }
       if (input.digital.key == 'S') {
-        offsetY -= 10;
+        gameState->offsetY -= 10;
       }
       if (input.digital.key == 'D') {
-        offsetX -= 10;
-      }
-      if (input.digital.key == 'Q') {
+        gameState->offsetX -= 10;
       }
       if (input.digital.key == 'W') {
-        offsetY += 10;
+        gameState->offsetY += 10;
       }
 
       if (input.isAnalog) {
         if (input.analog.LThumbPosX > CONTROLLER_LEFT_THUMB_DEADZONE) {
-          offsetX++;
+          gameState->offsetX++;
         } else if (input.analog.LThumbPosX < -CONTROLLER_LEFT_THUMB_DEADZONE) {
-          offsetX--;
+          gameState->offsetX--;
         }
 
         if (input.analog.LThumbPosY > CONTROLLER_LEFT_THUMB_DEADZONE) {
-          offsetY--;
+          gameState->offsetY--;
         } else if (input.analog.LThumbPosY < -CONTROLLER_LEFT_THUMB_DEADZONE) {
-          offsetY++;
+          gameState->offsetY++;
         }
       }
     }
   }
-  GenerateGraphics(bitmap, offsetX, offsetY);
+  GenerateGraphics(bitmap, gameState->offsetX, gameState->offsetY);
   GenerateSound(soundBuffer);
 }
 

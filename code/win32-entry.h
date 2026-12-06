@@ -21,12 +21,14 @@ struct Dimensions {
   uint32_t height;
 };
 
-
-
 #define internal static
 #define global_variable static
 #define local_persist static
 #define XAudio2Create XAudio2Create_
+#define KiloByte(value) ((value) * 1024LL)
+#define MegaByte(value) (KiloByte((value)) * 1024)
+#define GigaByte(value) (MegaByte((value)) * 1024)
+#define TeraByte(value) (GigaByte((value)) * 1024)
 
 typedef DWORD WINAPI x_input_get_state(DWORD dwUserIndex, XINPUT_STATE *pState);
 typedef DWORD WINAPI x_input_set_state(DWORD dwUserIndex,

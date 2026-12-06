@@ -1,6 +1,6 @@
 #include "win32-entry.h"
 
-#include "game.cpp"
+#include "simu.cpp"
 
 global_variable Win32Bitmap g_bitmap = {};
 global_variable bool g_running = false;
@@ -16,7 +16,6 @@ global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
     g_AUDIO_SAMPLE_RATE * g_AUDIO_CHANNEL * g_AUDIO_BIT_PER_SAMPLE *
     g_AUDIO_LENGTH / 8;
 global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
-
 
 internal void Win32LoadXInput() {
   HMODULE hModule = LoadLibrary("xinput1_3.dll");
@@ -56,7 +55,6 @@ internal void Win32LoadXAudio2(void) {
   HMODULE hModule = LoadLibrary("xaudio2_9redist.dll");
   XAudio2Create_ = (x_audio2_create *)GetProcAddress(hModule, "XAudio2Create");
 }
-
 
 internal void Win32InitXAudio2(void) {
   Win32LoadXAudio2();
@@ -253,6 +251,28 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   QueryPerformanceCounter(&lastCounter);
 
   uint64_t lastCycle = __rdtsc();
+  
+  GameMemory gameMemory = {};
+  gameMemory.permanentMemorySize = MegaByte(2);
+  gameMemory.transientMemorySize = GigaByte(2);
+  uint64_t totalMemorySize = gameMemory.permanentMemorySize + gameMemory.transientMemorySize;
+
+  LPVOID baseAddress = 0;
+#if SIMU_INTERNAL
+  baseAddress = (LPVOID) TeraByte(2);
+#endif
+  LPVOID gameMemoryAddress = VirtualAlloc(
+      baseAddress, totalMemorySize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+
+  if (!gameMemoryAddress) {
+    OutputDebugString("Couldn't reserve memory for game.\n");
+    exit(1);
+  }
+
+
+  gameMemory.permanentMemory = gameMemoryAddress;
+  gameMemory.transientMemory =
+      (uint8_t *)gameMemoryAddress + gameMemory.permanentMemorySize;
 
   WNDCLASS windowClass = {};
   windowClass.style = CS_OWNDC | CS_VREDRAW | CS_HREDRAW;
@@ -385,7 +405,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     soundBuffer.sampleRate = g_AUDIO_SAMPLE_RATE;
     soundBuffer.duration = g_AUDIO_LENGTH;
 
-    GameUpdate(g_inputQueue, &gameBitmap, &soundBuffer);
+    GameUpdate(&gameMemory, g_inputQueue, &gameBitmap, &soundBuffer);
 
     HDC dc = GetDC(windowHandle);
     RECT clientRect;

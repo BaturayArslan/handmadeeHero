@@ -1,13 +1,11 @@
-#ifndef _GAME_H
-#define _GAME_H
+#ifndef _SIMU_H
+#define _SIMU_H
 
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "list.h"
-
-typedef unsigned char BYTE;
 
 /* #define CONTROLLER_DPAD_UP          0x0001 */
 /* #define CONTROLLER_DPAD_DOWN        0x0002 */
@@ -28,6 +26,17 @@ typedef unsigned char BYTE;
 #define CONTROLLER_RIGHT_THUMB_DEADZONE 8689
 #define CONTROLLER_TRIGGER_THRESHOLD 30
 
+#if PLATFORM_WINDOWS
+#include <Windows.h>
+#define Assert(expression)                                                     \
+  if (!(expression))                                                           \
+    DebugBreak();
+#else
+#define Assert(expression)                                                     \
+  if (!(expression))                                                           \
+    *(int *)0 = 2;
+#endif
+
 /*
     Things that the game provides to the platform layer.
 */
@@ -39,7 +48,7 @@ struct GameBitmap {
 };
 
 struct GameSoundBuffer {
-  BYTE *samples;
+  unsigned char *samples;
   uint32_t duration;
   uint32_t sampleRate;
 };
@@ -62,7 +71,20 @@ struct Input {
 };
 DEFINE_LIST(Input, Input)
 
-void GameUpdate(InputList *, GameBitmap *, GameSoundBuffer *);
+struct GameState {
+  uint32_t offsetX;
+  uint32_t offsetY;
+};
+
+struct GameMemory {
+  uint64_t permanentMemorySize;
+  uint64_t transientMemorySize;
+  void *permanentMemory;
+  void *transientMemory;
+};
+
+void GameUpdate(GameMemory *gameMemory, InputList *, GameBitmap *,
+                GameSoundBuffer *);
 
 /*
     Things  that platform layer provides to the game.
