@@ -81,14 +81,28 @@ struct GameMemory {
   uint64_t transientMemorySize;
   void *permanentMemory;
   void *transientMemory;
+  uint8_t isInited;
 };
 
+struct FileReadResult {
+  void *memory;
+  uint32_t size;
+};
+
+/*
+    Things that game provides to platform layer.
+*/
 void GameUpdate(GameMemory *gameMemory, InputList *, GameBitmap *,
                 GameSoundBuffer *);
 
 /*
     Things  that platform layer provides to the game.
 */
+
+FileReadResult DebugPlatformReadEntireFile(const char *fileName);
+void DebugPlatformFreeFileMemory(FileReadResult *p_result);
+
+bool DebugPlatformWriteFile(const char* fileName, void* buffer, uint32_t size);
 
 /*
     Things  that internal to game.cpp

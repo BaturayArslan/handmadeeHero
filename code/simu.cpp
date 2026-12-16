@@ -8,7 +8,15 @@ void GameUpdate(GameMemory *gameMemory, InputList *inputQueue,
   Assert(sizeof(GameState) <= gameMemory->permanentMemorySize)
 #endif
 
-      Input input = {};
+      if (!gameMemory->isInited) {
+    const char *fileName = __FILE__;
+    FileReadResult fileReadResult = DebugPlatformReadEntireFile(fileName);
+    DebugPlatformWriteFile("C:/Users/batur/AppData/Roaming/handmadeHero/data/test.txt", fileReadResult.memory, fileReadResult.size);
+    DebugPlatformFreeFileMemory(&fileReadResult);
+    gameMemory->isInited = true;
+  }
+
+  Input input = {};
   ReverseInputList(inputQueue);
   while (PopInputList(inputQueue, &input)) {
     if (!input.isAnalog && input.isPressed) {

@@ -27,8 +27,8 @@ internal void Win32LoadXInput() {
   }
 }
 
-DWORD WINAPI XInputGetState(DWORD dwUserIndex,
-                            XINPUT_STATE *pState) WIN_NOEXCEPT {
+internal DWORD WINAPI XInputGetState(DWORD dwUserIndex,
+                                     XINPUT_STATE *pState) WIN_NOEXCEPT {
   if (XInputGetState_) {
     return XInputGetState_(dwUserIndex, pState);
   }
@@ -36,8 +36,8 @@ DWORD WINAPI XInputGetState(DWORD dwUserIndex,
   return ERROR_DEVICE_NOT_CONNECTED;
 }
 
-DWORD WINAPI XInputSetState(DWORD dwUserIndex,
-                            XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
+internal DWORD WINAPI
+XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
   if (XInputSetState_) {
     return XInputSetState_(dwUserIndex, pVibration);
   }
@@ -165,8 +165,68 @@ internal void Win32UpdateWindow(HDC hdc, RECT *clientRect, int x = 0, int y = 0,
                 DIB_RGB_COLORS, SRCCOPY);
 }
 
-LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
-                                         WPARAM wParam, LPARAM lParam) {
+internal uint32_t SafeTruncateUint64(uint64_t value) {
+  Assert(value <= 0xFFFFFFFF) return (uint32_t)value;
+}
+
+FileReadResult DebugPlatformReadEntireFile(const char *fileName) {
+  FileReadResult fileResult = {};
+  HANDLE fileHandle = CreateFileA(fileName, GENERIC_READ, FILE_SHARE_READ, 0,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+  if (fileHandle == INVALID_HANDLE_VALUE) {
+    PrintDebugString("CreateFileA failed with", GetLastError());
+    return fileResult;
+  }
+
+  LARGE_INTEGER fileSize = {};
+  if (GetFileSizeEx(fileHandle, &fileSize) && fileSize.QuadPart) {
+    uint32_t fileSize32 = SafeTruncateUint64(fileSize.QuadPart);
+    LPVOID buffer =
+        VirtualAlloc(0, fileSize32, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    unsigned long numberOfBytesRead = 0;
+    if (buffer &&
+        ReadFile(fileHandle, buffer, fileSize32, &numberOfBytesRead, 0) &&
+        fileSize32 == numberOfBytesRead) {
+      fileResult.memory = buffer;
+      fileResult.size = fileSize32;
+    } else {
+      PrintDebugString(
+          "ReadFile failed inside DebugPlatformReadEntireFile function", 0);
+    }
+  }
+
+  CloseHandle(fileHandle);
+  return fileResult;
+}
+
+bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size) {
+  bool result = false;
+  HANDLE fileHandle = CreateFileA(fileName, GENERIC_WRITE, 0, 0, CREATE_ALWAYS,
+                                  FILE_ATTRIBUTE_NORMAL, 0);
+  if (fileHandle == INVALID_HANDLE_VALUE) {
+    PrintDebugString("CreateFileA failed  in DebugPlatformWriteFile",
+                     GetLastError());
+    return result;
+  }
+
+  DWORD numberOfBytesWritten = 0;
+  if (WriteFile(fileHandle, buffer, size, &numberOfBytesWritten, 0)) {
+    result = (size == numberOfBytesWritten);
+  } else {
+    PrintDebugString("WriteFile failed in DebugPlatformWriteFile", 0);
+  }
+
+  CloseHandle(fileHandle);
+  return result;
+}
+
+void DebugPlatformFreeFileMemory(FileReadResult *p_result) {
+  VirtualFree(p_result->memory, 0, MEM_RELEASE);
+}
+
+internal LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
+                                                  WPARAM wParam,
+                                                  LPARAM lParam) {
   LRESULT result = 0;
   switch (message) {
   case WM_SIZE: {
@@ -251,15 +311,16 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   QueryPerformanceCounter(&lastCounter);
 
   uint64_t lastCycle = __rdtsc();
-  
+
   GameMemory gameMemory = {};
   gameMemory.permanentMemorySize = MegaByte(2);
   gameMemory.transientMemorySize = GigaByte(2);
-  uint64_t totalMemorySize = gameMemory.permanentMemorySize + gameMemory.transientMemorySize;
+  uint64_t totalMemorySize =
+      gameMemory.permanentMemorySize + gameMemory.transientMemorySize;
 
   LPVOID baseAddress = 0;
 #if SIMU_INTERNAL
-  baseAddress = (LPVOID) TeraByte(2);
+  baseAddress = (LPVOID)TeraByte(2);
 #endif
   LPVOID gameMemoryAddress = VirtualAlloc(
       baseAddress, totalMemorySize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -268,7 +329,6 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     OutputDebugString("Couldn't reserve memory for game.\n");
     exit(1);
   }
-
 
   gameMemory.permanentMemory = gameMemoryAddress;
   gameMemory.transientMemory =
@@ -287,20 +347,10 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     exit(1);
   }
 
-  HWND windowHandle =
-      CreateWindowEx(WS_EX_TOPMOST,       // DWORD     dwExStyle,
-                     "HandmadeHeroClass", // LPCSTR    lpClassName,
-                     "Zero to Hero",      // LPCSTR    lpWindowName,
-                     WS_OVERLAPPEDWINDOW | WS_VISIBLE, // DWORD     dwStyle,
-                     CW_USEDEFAULT,                    // int       X,
-                     CW_USEDEFAULT,                    // int       Y,
-                     CW_USEDEFAULT,                    // int       nWidth,
-                     CW_USEDEFAULT,                    // int       nHeight,
-                     0,                                // HWND      hWndParent,
-                     0,                                // HMENU     hMenu,
-                     hInst,                            // HINSTANCE hInstance,
-                     0                                 // LPVOID    lpParam
-      );
+  HWND windowHandle = CreateWindowEx(
+      0, "HandmadeHeroClass", "Zero to Hero", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+      CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, hInst,
+      0);
 
   if (!windowHandle) {
     // Something went wrong.
