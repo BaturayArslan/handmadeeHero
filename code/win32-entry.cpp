@@ -27,7 +27,7 @@ internal void Win32LoadXInput() {
   }
 }
 
-internal DWORD WINAPI XInputGetState(DWORD dwUserIndex,
+internal DWORD WINAPI Win32XInputGetState(DWORD dwUserIndex,
                                      XINPUT_STATE *pState) WIN_NOEXCEPT {
   if (XInputGetState_) {
     return XInputGetState_(dwUserIndex, pState);
@@ -37,7 +37,7 @@ internal DWORD WINAPI XInputGetState(DWORD dwUserIndex,
 }
 
 internal DWORD WINAPI
-XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
+Win32XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
   if (XInputSetState_) {
     return XInputSetState_(dwUserIndex, pVibration);
   }
@@ -46,7 +46,7 @@ XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
 
 internal void PrintDebugString(const char *message, int errorCode) {
   char buffer[256];
-  sprintf(buffer, " with error code: %d\n", errorCode);
+  snprintf(buffer, sizeof(buffer), " with error code: %d\n", errorCode);
   OutputDebugString(message);
   OutputDebugString(buffer);
 }
@@ -250,11 +250,10 @@ internal LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
     // 11(repeated up), 10(released -never getting this because of the api-),
     // 01(repated down), 00(pressed)
     bool isUp = ((lParam & (1 << 31)) != 0);
-    bool wasUp((lParam & (1 << 30)) != 0);
     if (isUp == false) {
       Input input = {};
       input.isPressed = !isUp;
-      input.digital.key = VKCode;
+      input.digital.key = (uint32_t)VKCode;
       AddInputList(g_inputQueue, &input);
     }
 
@@ -379,13 +378,13 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
       ZeroMemory(&state, sizeof(XINPUT_STATE));
 
       // Simply get the state of the controller from XInput.
-      dwResult = XInputGetState(i, &state);
+      dwResult = Win32XInputGetState(i, &state);
 
       // WoooW !!!
       // XINPUT_VIBRATION vibration;
       // vibration.wLeftMotorSpeed = 0xFFFF;
       // vibration.wRightMotorSpeed = 0xFFF;
-      // XInputSetState(i, &vibration);
+      // Win32XInputSetState(i, &vibration);
 
       if (dwResult == ERROR_SUCCESS) {
         // Controller is connected
@@ -477,10 +476,10 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     int64_t counterDelta = endCounter.QuadPart - lastCounter.QuadPart;
     float MSPerFrame =
         (1000.0f) * (float)counterDelta / (float)queryPerformanceFreq;
-    uint32_t FPS = queryPerformanceFreq / counterDelta;
+    uint32_t FPS = (uint32_t) (queryPerformanceFreq / counterDelta);
 
     char buffer[256];
-    sprintf(buffer, " %.02f ms/f -- %d f/s -- %.02f MC/f \n", MSPerFrame, FPS,
+    snprintf(buffer,sizeof(buffer), " %.02f ms/f -- %d f/s -- %.02f MC/f \n", MSPerFrame, FPS,
             megaDeltaCycle);
     OutputDebugString(buffer);
     lastCounter = endCounter;

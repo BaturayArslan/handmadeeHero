@@ -47,7 +47,7 @@
     unsigned int halfPoint = instance->_length / 2;                            \
     unsigned int length = instance->_length;                                   \
     Input *container = instance->_container;                                   \
-    for (int i = 0; i < halfPoint; i++) {                                      \
+    for (unsigned int i = 0; i < halfPoint; i++) {                             \
       Input tmp = container[i];                                                \
       container[i] = container[length - 1 - i];                                \
       container[length - 1 - i] = tmp;                                         \
