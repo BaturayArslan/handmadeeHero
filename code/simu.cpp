@@ -1,8 +1,6 @@
 #include "simu.h"
 
-void GameUpdate(GameMemory *gameMemory, InputList *inputQueue,
-                GameBitmap *bitmap, GameSoundBuffer *soundBuffer) {
-
+extern "C" GAME_UPDATE(GameUpdate) {
   GameState *gameState = (GameState *)gameMemory->permanentMemory;
 #if SIMU_DEBUG
   Assert(sizeof(GameState) <= gameMemory->permanentMemorySize)
@@ -10,9 +8,11 @@ void GameUpdate(GameMemory *gameMemory, InputList *inputQueue,
 
       if (!gameMemory->isInited) {
     const char *fileName = __FILE__;
-    FileReadResult fileReadResult = DebugPlatformReadEntireFile(fileName);
-    DebugPlatformWriteFile("C:/Users/batur/AppData/Roaming/handmadeHero/data/test.txt", fileReadResult.memory, fileReadResult.size);
-    DebugPlatformFreeFileMemory(&fileReadResult);
+    FileReadResult fileReadResult = platformDependencies->DebugPlatformReadEntireFile(fileName);
+    platformDependencies->DebugPlatformWriteFile(
+        "C:/Users/batur/AppData/Roaming/handmadeHero/data/test.txt",
+        fileReadResult.content, fileReadResult.size);
+    platformDependencies->DebugPlatformFreeFileMemory(&fileReadResult);
     gameMemory->isInited = true;
   }
 
@@ -49,7 +49,7 @@ void GameUpdate(GameMemory *gameMemory, InputList *inputQueue,
     }
   }
   GenerateGraphics(bitmap, gameState->offsetX, gameState->offsetY);
-  GenerateSound(soundBuffer);
+  // GenerateSound(soundBuffer);
 }
 
 void GenerateGraphics(GameBitmap *bitmap, uint32_t offsetX, uint32_t offsetY) {
@@ -68,7 +68,7 @@ void GenerateGraphics(GameBitmap *bitmap, uint32_t offsetX, uint32_t offsetY) {
     for (unsigned int x = 0; x < bitmap->width; x++) {
       // 0x xxrrggbb
       *(p_rowBegin + x) = ((uint32_t)0 | (uint8_t)(x + offsetX)) |
-                          ((uint8_t)(y + offsetY) << 8) | ((uint8_t)0 << 8);
+                          ((uint8_t)(y + offsetY) << 8) | ((uint8_t)0 << 16);
     }
   }
 }

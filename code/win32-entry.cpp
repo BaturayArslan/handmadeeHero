@@ -1,6 +1,5 @@
 #include "win32-entry.h"
-
-#include "simu.cpp"
+#include "simu.h"
 
 global_variable Win32Bitmap g_bitmap = {};
 global_variable bool g_running = false;
@@ -18,6 +17,37 @@ global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
 global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
 global_variable int64_t g_queryPerformanceFreq;
 global_variable uint32_t g_targetFPS = 60;
+
+struct GameCode {
+  HMODULE hModule;
+  game_update *GameUpdate;
+  bool isValid;
+};
+
+internal GameCode Win32LoadGameCode(void) {
+  GameCode gameCode = {};
+  CopyFile("C:/Users/batur/AppData/Roaming/handmadeHero/build/simu.dll", "C:/Users/batur/AppData/Roaming/handmadeHero/build/simu_tmp.dll", 0);
+  HMODULE hModule = LoadLibrary("simu_tmp.dll");
+  if (hModule) {
+    gameCode.GameUpdate = (game_update *)GetProcAddress(hModule, "GameUpdate");
+    gameCode.hModule = hModule;
+    gameCode.isValid = true;
+  }
+
+  if (!gameCode.GameUpdate) {
+    gameCode.GameUpdate = GameUpdateStub;
+  }
+
+  return gameCode;
+}
+
+internal bool Win32UnLoadCode(GameCode *gameCode) {
+  if (gameCode->isValid) {
+    return FreeLibrary(gameCode->hModule);
+  }
+  return false;
+}
+
 
 internal void Win32LoadXInput() {
   HMODULE hModule = LoadLibrary("xinput1_3.dll");
@@ -189,7 +219,7 @@ FileReadResult DebugPlatformReadEntireFile(const char *fileName) {
     if (buffer &&
         ReadFile(fileHandle, buffer, fileSize32, &numberOfBytesRead, 0) &&
         fileSize32 == numberOfBytesRead) {
-      fileResult.memory = buffer;
+      fileResult.content = buffer;
       fileResult.size = fileSize32;
     } else {
       PrintDebugString(
@@ -223,7 +253,7 @@ bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size) {
 }
 
 void DebugPlatformFreeFileMemory(FileReadResult *p_result) {
-  VirtualFree(p_result->memory, 0, MEM_RELEASE);
+  VirtualFree(p_result->content, 0, MEM_RELEASE);
 }
 
 internal LARGE_INTEGER Win32GetTimeCounter() {
@@ -314,6 +344,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
                       int cmdshow) {
   Win32InitXAudio2();
   Win32LoadXInput();
+  GameCode gameCode = Win32LoadGameCode();
 
   LARGE_INTEGER queryPerformanceFreqStruct;
   QueryPerformanceFrequency(&queryPerformanceFreqStruct);
@@ -383,6 +414,9 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
       TranslateMessage(&msg);
       DispatchMessage(&msg);
     }
+    
+    Win32UnLoadCode(&gameCode);
+    gameCode = Win32LoadGameCode();
 
     // Input loop
     DWORD dwResult;
@@ -467,8 +501,12 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     soundBuffer.sampleRate = g_AUDIO_SAMPLE_RATE;
     soundBuffer.duration = g_AUDIO_LENGTH;
 
-    GameUpdate(&gameMemory, g_inputQueue, &gameBitmap, &soundBuffer);
+    PlatformDependencies platformDependencies = {};
+    platformDependencies.DebugPlatformFreeFileMemory = DebugPlatformFreeFileMemory;
+    platformDependencies.DebugPlatformReadEntireFile = DebugPlatformReadEntireFile;
+    platformDependencies.DebugPlatformWriteFile = DebugPlatformWriteFile;    
 
+    gameCode.GameUpdate(&platformDependencies, &gameMemory, g_inputQueue, &gameBitmap, &soundBuffer);
 
     float targetMSPerFrame = 1000.0f * 1.0f / g_targetFPS;
     float gameLoopTimeElapsedMs =
@@ -478,7 +516,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
       if (sleepIsGranular) {
         DWORD sleepMS = (DWORD)(targetMSPerFrame - gameLoopTimeElapsedMs);
         if (sleepMS > 1) {
-          Sleep(sleepMS-1);
+          Sleep(sleepMS - 1);
         }
       }
 
@@ -513,7 +551,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     OutputDebugString(buffer);
 
     lastCounter = endCounter;
-  }
+  } 
 
   return 0;
 }

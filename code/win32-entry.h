@@ -21,6 +21,7 @@ struct Dimensions {
   uint32_t height;
 };
 
+
 #define internal static
 #define global_variable static
 #define local_persist static

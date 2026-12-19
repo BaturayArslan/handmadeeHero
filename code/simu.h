@@ -84,25 +84,44 @@ struct GameMemory {
   uint8_t isInited;
 };
 
-struct FileReadResult {
-  void *memory;
-  uint32_t size;
-};
-
-/*
-    Things that game provides to platform layer.
-*/
-void GameUpdate(GameMemory *gameMemory, InputList *, GameBitmap *,
-                GameSoundBuffer *);
-
 /*
     Things  that platform layer provides to the game.
 */
 
-FileReadResult DebugPlatformReadEntireFile(const char *fileName);
-void DebugPlatformFreeFileMemory(FileReadResult *p_result);
+#ifdef SIMU_DEBUG
+struct FileReadResult {
+  void *content;
+  uint32_t size;
+};
 
-bool DebugPlatformWriteFile(const char* fileName, void* buffer, uint32_t size);
+FileReadResult DebugPlatformReadEntireFile(const char *fileName);
+typedef FileReadResult debug_platform_read_entire_file(const char *fileName);
+
+void DebugPlatformFreeFileMemory(FileReadResult *p_result);
+typedef void debug_platform_free_file_memory(FileReadResult *p_result);
+
+bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size);
+typedef bool debug_platform_write_file(const char *fileName, void *buffer,
+                                       uint32_t size);
+
+struct PlatformDependencies {
+  debug_platform_read_entire_file *DebugPlatformReadEntireFile;
+  debug_platform_free_file_memory *DebugPlatformFreeFileMemory;
+  debug_platform_write_file *DebugPlatformWriteFile;
+};
+#endif
+
+/*
+    Things that game provides to platform layer.
+*/
+#define GAME_UPDATE(name)                                                      \
+  void name(PlatformDependencies *platformDependencies, GameMemory *gameMemory, \
+            InputList *inputQueue, GameBitmap *bitmap,                         \
+            GameSoundBuffer *soundBuffer)
+typedef GAME_UPDATE(game_update);
+GAME_UPDATE(GameUpdateStub) {}
+
+
 
 /*
     Things  that internal to game.cpp
