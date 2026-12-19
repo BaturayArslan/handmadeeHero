@@ -16,6 +16,8 @@ global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
     g_AUDIO_SAMPLE_RATE * g_AUDIO_CHANNEL * g_AUDIO_BIT_PER_SAMPLE *
     g_AUDIO_LENGTH / 8;
 global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
+global_variable int64_t g_queryPerformanceFreq;
+global_variable uint32_t g_targetFPS = 60;
 
 internal void Win32LoadXInput() {
   HMODULE hModule = LoadLibrary("xinput1_3.dll");
@@ -28,7 +30,7 @@ internal void Win32LoadXInput() {
 }
 
 internal DWORD WINAPI Win32XInputGetState(DWORD dwUserIndex,
-                                     XINPUT_STATE *pState) WIN_NOEXCEPT {
+                                          XINPUT_STATE *pState) WIN_NOEXCEPT {
   if (XInputGetState_) {
     return XInputGetState_(dwUserIndex, pState);
   }
@@ -36,8 +38,8 @@ internal DWORD WINAPI Win32XInputGetState(DWORD dwUserIndex,
   return ERROR_DEVICE_NOT_CONNECTED;
 }
 
-internal DWORD WINAPI
-Win32XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
+internal DWORD WINAPI Win32XInputSetState(
+    DWORD dwUserIndex, XINPUT_VIBRATION *pVibration) WIN_NOEXCEPT {
   if (XInputSetState_) {
     return XInputSetState_(dwUserIndex, pVibration);
   }
@@ -224,6 +226,17 @@ void DebugPlatformFreeFileMemory(FileReadResult *p_result) {
   VirtualFree(p_result->memory, 0, MEM_RELEASE);
 }
 
+internal LARGE_INTEGER Win32GetTimeCounter() {
+  LARGE_INTEGER counter;
+  QueryPerformanceCounter(&counter);
+  return counter;
+}
+
+internal float Win32GetTimeElapsedMs(LARGE_INTEGER start, LARGE_INTEGER end) {
+  int64_t counterDelta = end.QuadPart - start.QuadPart;
+  return ((1000.0f) * (float)counterDelta / (float)g_queryPerformanceFreq);
+}
+
 internal LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
                                                   WPARAM wParam,
                                                   LPARAM lParam) {
@@ -304,11 +317,11 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
 
   LARGE_INTEGER queryPerformanceFreqStruct;
   QueryPerformanceFrequency(&queryPerformanceFreqStruct);
-  int64_t queryPerformanceFreq = queryPerformanceFreqStruct.QuadPart;
+  g_queryPerformanceFreq = queryPerformanceFreqStruct.QuadPart;
 
-  LARGE_INTEGER lastCounter;
-  QueryPerformanceCounter(&lastCounter);
+  bool sleepIsGranular = (timeBeginPeriod(1) == TIMERR_NOERROR);
 
+  LARGE_INTEGER lastCounter = Win32GetTimeCounter();
   uint64_t lastCycle = __rdtsc();
 
   GameMemory gameMemory = {};
@@ -456,32 +469,49 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
 
     GameUpdate(&gameMemory, g_inputQueue, &gameBitmap, &soundBuffer);
 
-    HDC dc = GetDC(windowHandle);
-    RECT clientRect;
-    GetClientRect(windowHandle, &clientRect);
-    Win32UpdateWindow(dc, &clientRect);
-    ReleaseDC(windowHandle, dc);
+
+    float targetMSPerFrame = 1000.0f * 1.0f / g_targetFPS;
+    float gameLoopTimeElapsedMs =
+        Win32GetTimeElapsedMs(lastCounter, Win32GetTimeCounter());
+
+    if (gameLoopTimeElapsedMs < targetMSPerFrame) {
+      if (sleepIsGranular) {
+        DWORD sleepMS = (DWORD)(targetMSPerFrame - gameLoopTimeElapsedMs);
+        if (sleepMS > 1) {
+          Sleep(sleepMS-1);
+        }
+      }
+
+      while (Win32GetTimeElapsedMs(lastCounter, Win32GetTimeCounter()) <
+             targetMSPerFrame) {
+      }
+    }
 
     // Calculate time elapsed for single loop iteration in milisecons and
     // calculate FPS and how many mega cpu clock cycle is spent for single
     // iteration.
-    LARGE_INTEGER endCounter;
-    QueryPerformanceCounter(&endCounter);
+    LARGE_INTEGER endCounter = Win32GetTimeCounter();
 
     uint64_t endCycle = __rdtsc();
     uint64_t deltaCycle = endCycle - lastCycle;
     float megaDeltaCycle = (float)deltaCycle / (1000.0f * 1000.0f);
     lastCycle = endCycle;
 
-    int64_t counterDelta = endCounter.QuadPart - lastCounter.QuadPart;
-    float MSPerFrame =
-        (1000.0f) * (float)counterDelta / (float)queryPerformanceFreq;
-    uint32_t FPS = (uint32_t) (queryPerformanceFreq / counterDelta);
+    float MSPerFrame = Win32GetTimeElapsedMs(lastCounter, endCounter);
+    uint32_t FPS = (uint32_t)(g_queryPerformanceFreq /
+                              (endCounter.QuadPart - lastCounter.QuadPart));
+
+    HDC dc = GetDC(windowHandle);
+    RECT clientRect;
+    GetClientRect(windowHandle, &clientRect);
+    Win32UpdateWindow(dc, &clientRect);
+    ReleaseDC(windowHandle, dc);
 
     char buffer[256];
-    snprintf(buffer,sizeof(buffer), " %.02f ms/f -- %d f/s -- %.02f MC/f \n", MSPerFrame, FPS,
-            megaDeltaCycle);
+    snprintf(buffer, sizeof(buffer), " %.02f ms/f -- %d f/s -- %.02f MC/f \n",
+             MSPerFrame, FPS, megaDeltaCycle);
     OutputDebugString(buffer);
+
     lastCounter = endCounter;
   }
 
