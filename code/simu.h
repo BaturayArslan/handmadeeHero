@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "list.h"
+#include "utils.h"
 
 /* #define CONTROLLER_DPAD_UP          0x0001 */
 /* #define CONTROLLER_DPAD_DOWN        0x0002 */
@@ -26,16 +27,6 @@
 #define CONTROLLER_RIGHT_THUMB_DEADZONE 8689
 #define CONTROLLER_TRIGGER_THRESHOLD 30
 
-#if PLATFORM_WINDOWS
-#include <Windows.h>
-#define Assert(expression)                                                     \
-  if (!(expression))                                                           \
-    DebugBreak();
-#else
-#define Assert(expression)                                                     \
-  if (!(expression))                                                           \
-    *(int *)0 = 2;
-#endif
 
 /*
     Things that the game provides to the platform layer.
@@ -114,6 +105,10 @@ struct PlatformDependencies {
 /*
     Things that game provides to platform layer.
 */
+
+//Warning(Baturay):: Don't use something causes InputList to trigger malloc/free. It would
+// crash because of the hotreload feature and -MT flag. -MT will cause .exe and .dll to have
+// different copy/state of CRT so that free/malloc would lead to crash.
 #define GAME_UPDATE(name)                                                      \
   void name(PlatformDependencies *platformDependencies, GameMemory *gameMemory, \
             InputList *inputQueue, GameBitmap *bitmap,                         \
