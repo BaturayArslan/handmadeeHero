@@ -20,7 +20,7 @@
     Assert(instance);                                                          \
     instance->_container = (TYPE *)malloc(sizeof(TYPE) * capacity);            \
     Assert(instance->_container);                                              \
-    instance->_capacity = 10;                                                  \
+    instance->_capacity = capacity;                                            \
     instance->_length = 0;                                                     \
     return instance;                                                           \
   }                                                                            \
@@ -37,7 +37,7 @@
     free(p_instance->_container);                                              \
     p_instance->_container = NULL;                                             \
     free(p_instance);                                                          \
-    **p_instance = NULL;                                                       \
+    *pp_instance = NULL;                                                        \
   }                                                                            \
                                                                                \
   inline void Grow##NAME##List(NAME##List *instance) {                         \
