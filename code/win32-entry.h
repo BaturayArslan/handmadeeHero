@@ -21,6 +21,11 @@ struct Dimensions {
   uint32_t height;
 };
 
+struct PlatformLayerState{
+  bool isInputRecording;
+  bool isInputPlaying;
+  HANDLE handle;
+};
 
 #define internal static
 #define global_variable static

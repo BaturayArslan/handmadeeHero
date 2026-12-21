@@ -8,3 +8,5 @@
   if (!(expression))                                                           \
     *(int *)0 = 2;
 #endif
+
+#define PI 3.141592f

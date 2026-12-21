@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "list.h"
 #include "utils.h"
@@ -26,6 +27,7 @@
 #define CONTROLLER_LEFT_THUMB_DEADZONE 7849
 #define CONTROLLER_RIGHT_THUMB_DEADZONE 8689
 #define CONTROLLER_TRIGGER_THRESHOLD 30
+#define SPACE_KEY 0x20
 
 
 /*
@@ -65,6 +67,10 @@ DEFINE_LIST(Input, Input)
 struct GameState {
   uint32_t offsetX;
   uint32_t offsetY;
+  
+  uint32_t playerX;
+  uint32_t playerY;
+  float jumpTimer;
 };
 
 struct GameMemory {
@@ -121,7 +127,7 @@ GAME_UPDATE(GameUpdateStub) {}
 /*
     Things  that internal to game.cpp
 */
-void GenerateGraphics(GameBitmap *bitmap, uint32_t offsetX, uint32_t offsetY);
+void GenerateGraphics(GameBitmap *bitmap, GameState* gameState);
 void GenerateSound(GameSoundBuffer *soundBuffer);
 
 #endif

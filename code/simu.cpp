@@ -8,7 +8,8 @@ extern "C" GAME_UPDATE(GameUpdate) {
 
       if (!gameMemory->isInited) {
     const char *fileName = __FILE__;
-    FileReadResult fileReadResult = platformDependencies->DebugPlatformReadEntireFile(fileName);
+    FileReadResult fileReadResult =
+        platformDependencies->DebugPlatformReadEntireFile(fileName);
     platformDependencies->DebugPlatformWriteFile(
         "C:/Users/batur/AppData/Roaming/handmadeHero/data/test.txt",
         fileReadResult.content, fileReadResult.size);
@@ -22,15 +23,22 @@ extern "C" GAME_UPDATE(GameUpdate) {
     if (!input.isAnalog && input.isPressed) {
       if (input.digital.key == 'A') {
         gameState->offsetX += 10;
+        gameState->playerX -= 20;
       }
       if (input.digital.key == 'S') {
         gameState->offsetY -= 10;
+        gameState->playerY += 20;
       }
       if (input.digital.key == 'D') {
         gameState->offsetX -= 10;
+        gameState->playerX += 20;
       }
       if (input.digital.key == 'W') {
         gameState->offsetY += 10;
+        gameState->playerY -= 20;
+      }
+      if (input.digital.key == SPACE_KEY) {
+        gameState->jumpTimer = 2.0f * PI;
       }
 
       if (input.isAnalog) {
@@ -48,11 +56,18 @@ extern "C" GAME_UPDATE(GameUpdate) {
       }
     }
   }
-  GenerateGraphics(bitmap, gameState->offsetX, gameState->offsetY);
+
+  if (gameState->jumpTimer > 0.0f) {
+    gameState->playerY += (uint32_t)(10.0f * sinf(gameState->jumpTimer));
+    gameState->jumpTimer -= 0.60f;
+  }
+
+  GenerateGraphics(bitmap, gameState);
   // GenerateSound(soundBuffer);
 }
 
-void GenerateGraphics(GameBitmap *bitmap, uint32_t offsetX, uint32_t offsetY) {
+void RenderBackGroundGradient(GameBitmap *bitmap, uint32_t offsetX,
+                              uint32_t offsetY) {
   if (!bitmap->memory) {
     return;
   }
@@ -71,6 +86,29 @@ void GenerateGraphics(GameBitmap *bitmap, uint32_t offsetX, uint32_t offsetY) {
                           ((uint8_t)(y + offsetY) << 8) | ((uint8_t)0 << 16);
     }
   }
+}
+
+void RenderPlayer(GameBitmap *bitmap, uint32_t playerX, uint32_t playerY) {
+  uint32_t *memoryStart = (uint32_t *)bitmap->memory;
+  uint32_t *memoryEnd =
+      (uint32_t *)bitmap->memory + (bitmap->width * bitmap->height);
+
+  for (uint32_t y = playerY; y < playerY + 10; y++) {
+    uint32_t *p_rowBegin = (uint32_t *)bitmap->memory + (bitmap->width * y);
+    for (uint32_t x = playerX; x < playerX + 10; x++) {
+      uint32_t color = 0xFFFFFFFF;
+      uint32_t *writePos = p_rowBegin + x;
+      if (writePos < memoryStart || writePos > memoryEnd) {
+        continue;
+      }
+      *writePos = color;
+    }
+  }
+}
+
+void GenerateGraphics(GameBitmap *bitmap, GameState *gameState) {
+  RenderBackGroundGradient(bitmap, gameState->offsetX, gameState->offsetY);
+  RenderPlayer(bitmap, gameState->playerX, gameState->playerY);
 }
 
 void GenerateSound(GameSoundBuffer *soundBuffer) {

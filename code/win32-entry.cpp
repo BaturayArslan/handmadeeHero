@@ -3,7 +3,7 @@
 
 global_variable Win32Bitmap g_bitmap = {};
 global_variable bool g_running = false;
-global_variable InputList *g_inputQueue = MakeInputList(10);
+
 global_variable x_input_get_state *XInputGetState_;
 global_variable x_input_set_state *XInputSetState_;
 global_variable x_audio2_create *XAudio2Create_;
@@ -17,6 +17,7 @@ global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
 global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
 global_variable int64_t g_queryPerformanceFreq;
 global_variable uint32_t g_targetFPS = 60;
+global_variable const char *g_recordFileName = "inputRecord.simu";
 
 struct GameCode {
   HMODULE hModule;
@@ -278,6 +279,148 @@ internal float Win32GetTimeElapsedMs(LARGE_INTEGER start, LARGE_INTEGER end) {
   return ((1000.0f) * (float)counterDelta / (float)g_queryPerformanceFreq);
 }
 
+internal void Win32StopInputPlaying(PlatformLayerState *state) {
+  if (state->isInputPlaying) {
+    if (CloseHandle(state->handle)) {
+      state->handle = 0;
+    } else {
+      Assert(false);
+    }
+    state->isInputPlaying = false;
+  }
+}
+
+internal void Win32StartInputRecording(PlatformLayerState *state) {
+  state->isInputRecording = true;
+  Win32StopInputPlaying(state);
+
+  HANDLE fileHandle = CreateFileA(g_recordFileName, GENERIC_WRITE, 0, 0,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+
+  if (fileHandle == INVALID_HANDLE_VALUE) {
+    Assert(false);
+  }
+  state->handle = fileHandle;
+}
+
+internal void Win32StopInputRecording(PlatformLayerState *state) {
+  if (state->isInputRecording) {
+    if (CloseHandle(state->handle)) {
+      state->handle = 0;
+    } else {
+      Assert(false);
+    }
+    state->isInputRecording = false;
+  }
+}
+
+internal void Win32StartInputPlaying(PlatformLayerState *state) {
+  state->isInputPlaying = true;
+  Win32StopInputRecording(state);
+
+  HANDLE fileHandle = CreateFileA(g_recordFileName, GENERIC_READ, 0, 0,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
+
+  if (fileHandle == INVALID_HANDLE_VALUE) {
+    Assert(false);
+  }
+  state->handle = fileHandle;
+}
+
+internal void Win32RecordInput(PlatformLayerState *state,
+                               InputList *inputQueue) {
+  unsigned int inputCount = GetLengthInputList(inputQueue);
+  unsigned long numberOfBytesWritten = 0;
+  bool result = false;
+  if (WriteFile(state->handle, &inputCount, sizeof(unsigned int),
+                &numberOfBytesWritten, 0)) {
+    if (inputCount == 0) {
+      result = true;
+    } else {
+      if (WriteFile(state->handle, inputQueue->_container,
+                    inputCount * sizeof(*(inputQueue->_container)),
+                    &numberOfBytesWritten, 0)) {
+        result = true;
+      }
+    }
+  }
+
+  Assert(result);
+}
+
+internal void Win32PlayInput(PlatformLayerState *state, InputList *inputQueue) {
+  unsigned long numberOfBytesRead = 0;
+  unsigned int inputCount = 0;
+  bool result = false;
+  if (ReadFile(state->handle, &inputCount, sizeof(unsigned int),
+               &numberOfBytesRead, 0)) {
+
+    if (numberOfBytesRead == 0) {
+      // EOF
+      Win32StopInputPlaying(state);
+      Win32StartInputPlaying(state);
+      ReadFile(state->handle, &inputCount, sizeof(unsigned int),
+               &numberOfBytesRead, 0);
+    }
+
+    if (numberOfBytesRead == sizeof(unsigned int)) {
+      ClearInputList(inputQueue);
+
+      if (inputCount == 0) {
+        result = true;
+      } else {
+        InputList *recordedInputList = MakeInputList(inputCount);
+        DWORD readLength =
+            inputCount * sizeof(*(recordedInputList->_container));
+
+        if (ReadFile(state->handle, recordedInputList->_container, readLength,
+                     &numberOfBytesRead, 0) &&
+            readLength == numberOfBytesRead) {
+          for (unsigned int x = 0; x < inputCount; x++) {
+            AddInputList(inputQueue, &recordedInputList->_container[x]);
+          }
+          DestroyInputList(&recordedInputList);
+          result = true;
+        }
+      }
+    }
+  }
+
+  Assert(result);
+}
+
+internal void
+Win32ProcessKeyboardMessages(WPARAM wparam, LPARAM lparam,
+                             InputList *inputQueue,
+                             PlatformLayerState *platformLayerState) {
+  uint64_t VKCode = wparam;
+  // 11(repeated up), 10(released -never getting this because of the
+  // api-), 01(repated down), 00(pressed)
+  bool isUp = ((lparam & (1 << 31)) != 0);
+  if (isUp == false) {
+    Input input = {};
+    input.isPressed = !isUp;
+    input.digital.key = (uint32_t)VKCode;
+    AddInputList(inputQueue, &input);
+
+    if (input.digital.key == 'L') {
+      if (!platformLayerState->isInputRecording) {
+        Win32StartInputRecording(platformLayerState);
+      } else {
+        Win32StopInputRecording(platformLayerState);
+      }
+    }
+
+    if (input.digital.key == 'P') {
+      if (!platformLayerState->isInputPlaying) {
+        Win32StartInputPlaying(platformLayerState);
+      } else {
+        Win32StopInputPlaying(platformLayerState);
+      }
+    }
+  }
+}
+
 internal LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
                                                   WPARAM wParam,
                                                   LPARAM lParam) {
@@ -300,17 +443,7 @@ internal LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
   case WM_KEYUP:
   case WM_SYSKEYDOWN:
   case WM_SYSKEYUP: {
-    uint64_t VKCode = wParam;
-    // 11(repeated up), 10(released -never getting this because of the api-),
-    // 01(repated down), 00(pressed)
-    bool isUp = ((lParam & (1 << 31)) != 0);
-    if (isUp == false) {
-      Input input = {};
-      input.isPressed = !isUp;
-      input.digital.key = (uint32_t)VKCode;
-      AddInputList(g_inputQueue, &input);
-    }
-
+    result = DefWindowProc(hWindow, message, wParam, lParam);
     break;
   }
   case WM_CLOSE: {
@@ -355,10 +488,11 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
                       int cmdshow) {
   Win32InitXAudio2();
   Win32LoadXInput();
-  
   const char *gameCodeFileName =
       "C:/Users/batur/AppData/Roaming/handmadeHero/build/simu.dll";
   GameCode gameCode = Win32LoadGameCode(gameCodeFileName);
+
+  PlatformLayerState platformLayerState = {};
 
   LARGE_INTEGER queryPerformanceFreqStruct;
   QueryPerformanceFrequency(&queryPerformanceFreqStruct);
@@ -423,16 +557,23 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   // Game loop
   MSG msg = {};
   g_running = true;
+  InputList *inputQueue = MakeInputList(10);
   while (g_running) {
     while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
       TranslateMessage(&msg);
-      DispatchMessage(&msg);
-    }
-    
-    FILETIME newWriteTime = Win32GetFileWriteTime(gameCodeFileName);
-    if (CompareFileTime(&gameCode.lastWriteTime, &newWriteTime)) {
-      Win32UnLoadCode(&gameCode);
-      gameCode = Win32LoadGameCode(gameCodeFileName);
+      switch (msg.message) {
+      case WM_KEYDOWN:
+      case WM_KEYUP:
+      case WM_SYSKEYDOWN:
+      case WM_SYSKEYUP: {
+        Win32ProcessKeyboardMessages(msg.wParam, msg.lParam, inputQueue,
+                                     &platformLayerState);
+        break;
+      }
+      default:
+        DispatchMessage(&msg);
+        break;
+      }
     }
 
     // Input loop
@@ -469,25 +610,25 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
         WORD isAPressed = (gamepad->wButtons & XINPUT_GAMEPAD_A);
         if (isAPressed) {
           Input controllerInput = {CONTROLLER_A, 1};
-          AddInputList(g_inputQueue, &controllerInput);
+          AddInputList(inputQueue, &controllerInput);
         }
 
         WORD isBPressed = (gamepad->wButtons & XINPUT_GAMEPAD_B);
         if (isBPressed) {
           Input controllerInput = {CONTROLLER_B, 1};
-          AddInputList(g_inputQueue, &controllerInput);
+          AddInputList(inputQueue, &controllerInput);
         }
 
         WORD isXPressed = (gamepad->wButtons & XINPUT_GAMEPAD_X);
         if (isXPressed) {
           Input controllerInput = {CONTROLLER_X, 1};
-          AddInputList(g_inputQueue, &controllerInput);
+          AddInputList(inputQueue, &controllerInput);
         }
 
         WORD isYPressed = (gamepad->wButtons & XINPUT_GAMEPAD_Y);
         if (isYPressed) {
           Input controllerInput = {CONTROLLER_Y, 1};
-          AddInputList(g_inputQueue, &controllerInput);
+          AddInputList(inputQueue, &controllerInput);
         }
 
         BYTE leftTriggerValue = gamepad->bLeftTrigger;
@@ -502,10 +643,16 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
         controllerInput.analog = {thumbLeftPosX, thumbLeftPosY, thumbRightPosX,
                                   thumbRightPosY};
         controllerInput.isAnalog = 1;
-        AddInputList(g_inputQueue, &controllerInput);
+        AddInputList(inputQueue, &controllerInput);
       } else {
         // Controller is not connected
       }
+    }
+
+    FILETIME newWriteTime = Win32GetFileWriteTime(gameCodeFileName);
+    if (CompareFileTime(&gameCode.lastWriteTime, &newWriteTime)) {
+      Win32UnLoadCode(&gameCode);
+      gameCode = Win32LoadGameCode(gameCodeFileName);
     }
 
     GameBitmap gameBitmap = {};
@@ -525,7 +672,15 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
         DebugPlatformReadEntireFile;
     platformDependencies.DebugPlatformWriteFile = DebugPlatformWriteFile;
 
-    gameCode.GameUpdate(&platformDependencies, &gameMemory, g_inputQueue,
+    if (platformLayerState.isInputRecording) {
+      Win32RecordInput(&platformLayerState, inputQueue);
+    }
+
+    if (platformLayerState.isInputPlaying) {
+      Win32PlayInput(&platformLayerState, inputQueue);
+    }
+
+    gameCode.GameUpdate(&platformDependencies, &gameMemory, inputQueue,
                         &gameBitmap, &soundBuffer);
 
     float targetMSPerFrame = 1000.0f * 1.0f / g_targetFPS;
