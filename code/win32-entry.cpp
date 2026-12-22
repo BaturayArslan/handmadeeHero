@@ -17,7 +17,8 @@ global_variable const uint32_t g_AUDIO_DATA_SIZEBY =
 global_variable BYTE gp_AudioData[g_AUDIO_DATA_SIZEBY] = {};
 global_variable int64_t g_queryPerformanceFreq;
 global_variable uint32_t g_targetFPS = 60;
-global_variable const char *g_recordFileName = "inputRecord.simu";
+global_variable const char *g_recordFileName = "input-record.simu";
+global_variable const char *g_gameStateFileName = "game-state-record.simu";
 
 struct GameCode {
   HMODULE hModule;
@@ -279,6 +280,45 @@ internal float Win32GetTimeElapsedMs(LARGE_INTEGER start, LARGE_INTEGER end) {
   return ((1000.0f) * (float)counterDelta / (float)g_queryPerformanceFreq);
 }
 
+internal void Win32RecordGameState(GameMemory *gameMemory) {
+  bool result = false;
+  HANDLE fileHandle = CreateFileA(g_gameStateFileName, GENERIC_WRITE, 0, 0,
+                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  if (fileHandle == INVALID_HANDLE_VALUE) {
+    Assert(false);
+  }
+
+  DWORD bytesWritten = 0;
+  if (WriteFile(fileHandle, gameMemory->permanentMemory,
+                (DWORD)gameMemory->permanentMemorySize, &bytesWritten, 0) &&
+      bytesWritten == gameMemory->permanentMemorySize) {
+    result = true;
+  }
+
+  CloseHandle(fileHandle);
+  Assert(result);
+}
+
+internal void Win32LoadGameState(GameMemory *gameMemory) {
+  bool result = false;
+  HANDLE fileHandle = CreateFileA(g_gameStateFileName, GENERIC_READ, 0, 0,
+                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+
+  if (fileHandle == INVALID_HANDLE_VALUE) {
+    Assert(false);
+  }
+
+  DWORD bytesRead = 0;
+  if (ReadFile(fileHandle, gameMemory->permanentMemory,
+               (DWORD)gameMemory->permanentMemorySize, &bytesRead, 0) &&
+      gameMemory->permanentMemorySize == bytesRead) {
+    result = true;
+  }
+
+  CloseHandle(fileHandle);
+  Assert(result);
+}
+
 internal void Win32StopInputPlaying(PlatformLayerState *state) {
   if (state->isInputPlaying) {
     if (CloseHandle(state->handle)) {
@@ -314,9 +354,11 @@ internal void Win32StopInputRecording(PlatformLayerState *state) {
   }
 }
 
-internal void Win32StartInputPlaying(PlatformLayerState *state) {
+internal void Win32StartInputPlaying(PlatformLayerState *state,
+                                     GameMemory *gameMemory) {
   state->isInputPlaying = true;
   Win32StopInputRecording(state);
+  Win32LoadGameState(gameMemory);
 
   HANDLE fileHandle = CreateFileA(g_recordFileName, GENERIC_READ, 0, 0,
                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -348,7 +390,8 @@ internal void Win32RecordInput(PlatformLayerState *state,
   Assert(result);
 }
 
-internal void Win32PlayInput(PlatformLayerState *state, InputList *inputQueue) {
+internal void Win32PlayInput(PlatformLayerState *state, InputList *inputQueue,
+                             GameMemory *gameMemory) {
   unsigned long numberOfBytesRead = 0;
   unsigned int inputCount = 0;
   bool result = false;
@@ -358,7 +401,7 @@ internal void Win32PlayInput(PlatformLayerState *state, InputList *inputQueue) {
     if (numberOfBytesRead == 0) {
       // EOF
       Win32StopInputPlaying(state);
-      Win32StartInputPlaying(state);
+      Win32StartInputPlaying(state, gameMemory);
       ReadFile(state->handle, &inputCount, sizeof(unsigned int),
                &numberOfBytesRead, 0);
     }
@@ -389,10 +432,9 @@ internal void Win32PlayInput(PlatformLayerState *state, InputList *inputQueue) {
   Assert(result);
 }
 
-internal void
-Win32ProcessKeyboardMessages(WPARAM wparam, LPARAM lparam,
-                             InputList *inputQueue,
-                             PlatformLayerState *platformLayerState) {
+internal void Win32ProcessKeyboardMessages(
+    WPARAM wparam, LPARAM lparam, InputList *inputQueue,
+    PlatformLayerState *platformLayerState, GameMemory *gameMemory) {
   uint64_t VKCode = wparam;
   // 11(repeated up), 10(released -never getting this because of the
   // api-), 01(repated down), 00(pressed)
@@ -405,6 +447,7 @@ Win32ProcessKeyboardMessages(WPARAM wparam, LPARAM lparam,
 
     if (input.digital.key == 'L') {
       if (!platformLayerState->isInputRecording) {
+        Win32RecordGameState(gameMemory);
         Win32StartInputRecording(platformLayerState);
       } else {
         Win32StopInputRecording(platformLayerState);
@@ -413,7 +456,7 @@ Win32ProcessKeyboardMessages(WPARAM wparam, LPARAM lparam,
 
     if (input.digital.key == 'P') {
       if (!platformLayerState->isInputPlaying) {
-        Win32StartInputPlaying(platformLayerState);
+        Win32StartInputPlaying(platformLayerState, gameMemory);
       } else {
         Win32StopInputPlaying(platformLayerState);
       }
@@ -567,7 +610,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
       case WM_SYSKEYDOWN:
       case WM_SYSKEYUP: {
         Win32ProcessKeyboardMessages(msg.wParam, msg.lParam, inputQueue,
-                                     &platformLayerState);
+                                     &platformLayerState, &gameMemory);
         break;
       }
       default:
@@ -677,7 +720,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     }
 
     if (platformLayerState.isInputPlaying) {
-      Win32PlayInput(&platformLayerState, inputQueue);
+      Win32PlayInput(&platformLayerState, inputQueue, &gameMemory);
     }
 
     gameCode.GameUpdate(&platformDependencies, &gameMemory, inputQueue,
