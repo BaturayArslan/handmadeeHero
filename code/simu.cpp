@@ -9,11 +9,11 @@ extern "C" GAME_UPDATE(GameUpdate) {
       if (!gameMemory->isInited) {
     const char *fileName = __FILE__;
     FileReadResult fileReadResult =
-        platformDependencies->DebugPlatformReadEntireFile(fileName);
+      platformDependencies->DebugPlatformReadEntireFile(fileName, thread);
     platformDependencies->DebugPlatformWriteFile(
         "C:/Users/batur/AppData/Roaming/handmadeHero/data/test.txt",
-        fileReadResult.content, fileReadResult.size);
-    platformDependencies->DebugPlatformFreeFileMemory(&fileReadResult);
+        fileReadResult.content, fileReadResult.size, thread);
+    platformDependencies->DebugPlatformFreeFileMemory(&fileReadResult, thread);
     gameMemory->isInited = true;
   }
 

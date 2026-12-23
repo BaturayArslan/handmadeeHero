@@ -205,16 +205,17 @@ internal void Win32UpdateWindow(HDC hdc, RECT *clientRect, int x = 0, int y = 0,
 
   int clientWidth = clientRect->right - clientRect->left;
   int clientHeight = clientRect->bottom - clientRect->top;
-  StretchDIBits(hdc, 0, 0, clientWidth, clientHeight, 0, 0, g_bitmap.width,
-                g_bitmap.height, g_bitmap.memory, &g_bitmap.info,
-                DIB_RGB_COLORS, SRCCOPY);
+  StretchDIBits(hdc, 0, 0, g_bitmap.width, g_bitmap.height, 0, 0,
+                g_bitmap.width, g_bitmap.height, g_bitmap.memory,
+                &g_bitmap.info, DIB_RGB_COLORS, SRCCOPY);
 }
 
 internal uint32_t SafeTruncateUint64(uint64_t value) {
   Assert(value <= 0xFFFFFFFF) return (uint32_t)value;
 }
 
-FileReadResult DebugPlatformReadEntireFile(const char *fileName) {
+FileReadResult DebugPlatformReadEntireFile(const char *fileName,
+                                           ThreadContext *thread) {
   FileReadResult fileResult = {};
   HANDLE fileHandle = CreateFileA(fileName, GENERIC_READ, FILE_SHARE_READ, 0,
                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -244,7 +245,8 @@ FileReadResult DebugPlatformReadEntireFile(const char *fileName) {
   return fileResult;
 }
 
-bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size) {
+bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size,
+                            ThreadContext *thread) {
   bool result = false;
   HANDLE fileHandle = CreateFileA(fileName, GENERIC_WRITE, 0, 0, CREATE_ALWAYS,
                                   FILE_ATTRIBUTE_NORMAL, 0);
@@ -265,7 +267,8 @@ bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size) {
   return result;
 }
 
-void DebugPlatformFreeFileMemory(FileReadResult *p_result) {
+void DebugPlatformFreeFileMemory(FileReadResult *p_result,
+                                 ThreadContext *thread) {
   VirtualFree(p_result->content, 0, MEM_RELEASE);
 }
 
@@ -464,6 +467,99 @@ internal void Win32ProcessKeyboardMessages(
   }
 }
 
+internal void Win32ProcessMouseMessages(WPARAM wparam, LPARAM lparam,
+                                        InputList *inputQueue,
+                                        PlatformLayerState *platformLayerState,
+                                        GameMemory *gameMemory) {
+  int mouseX = GET_X_LPARAM(lparam);
+  int mouseY = GET_Y_LPARAM(lparam);
+  
+  uint8_t CModifier = ((wparam & MK_CONTROL) != 0);
+  uint8_t LModifier = ((wparam & MK_LBUTTON) != 0);
+  uint8_t RModifier = ((wparam & MK_RBUTTON) != 0);
+  uint8_t MModifier = ((wparam & MK_MBUTTON) != 0);
+  uint8_t SModifier = ((wparam & MK_SHIFT) != 0);
+
+  uint8_t mouseMoveModifiers = (uint8_t) 0 | (LModifier) | (RModifier << 1) | (MModifier << 2) | (CModifier << 3) | (SModifier << 4);
+  
+}
+
+internal void Win32ProcessControllerMessages(InputList* inputQueue){
+      // Input loop
+    DWORD dwResult;
+    for (DWORD i = 0; i < XUSER_MAX_COUNT; i++) {
+      XINPUT_STATE state;
+      ZeroMemory(&state, sizeof(XINPUT_STATE));
+
+      // Simply get the state of the controller from XInput.
+      dwResult = Win32XInputGetState(i, &state);
+
+      // WoooW !!!
+      // XINPUT_VIBRATION vibration;
+      // vibration.wLeftMotorSpeed = 0xFFFF;
+      // vibration.wRightMotorSpeed = 0xFFF;
+      // Win32XInputSetState(i, &vibration);
+
+      if (dwResult == ERROR_SUCCESS) {
+        // Controller is connected
+        DWORD stateIndex = state.dwPacketNumber;
+        XINPUT_GAMEPAD *gamepad = &state.Gamepad;
+
+        WORD isUpPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_UP);
+        WORD isDownPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_DOWN);
+        WORD isLeftPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_LEFT);
+        WORD isRightPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_RIGHT);
+        WORD isStartPressed = (gamepad->wButtons & XINPUT_GAMEPAD_START);
+        WORD isBackPressed = (gamepad->wButtons & XINPUT_GAMEPAD_BACK);
+        WORD isLeftShoulderPressed =
+            (gamepad->wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER);
+        WORD isrightShoulderPressed =
+            (gamepad->wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER);
+
+        WORD isAPressed = (gamepad->wButtons & XINPUT_GAMEPAD_A);
+        if (isAPressed) {
+          Input controllerInput = {CONTROLLER_A, 1};
+          AddInputList(inputQueue, &controllerInput);
+        }
+
+        WORD isBPressed = (gamepad->wButtons & XINPUT_GAMEPAD_B);
+        if (isBPressed) {
+          Input controllerInput = {CONTROLLER_B, 1};
+          AddInputList(inputQueue, &controllerInput);
+        }
+
+        WORD isXPressed = (gamepad->wButtons & XINPUT_GAMEPAD_X);
+        if (isXPressed) {
+          Input controllerInput = {CONTROLLER_X, 1};
+          AddInputList(inputQueue, &controllerInput);
+        }
+
+        WORD isYPressed = (gamepad->wButtons & XINPUT_GAMEPAD_Y);
+        if (isYPressed) {
+          Input controllerInput = {CONTROLLER_Y, 1};
+          AddInputList(inputQueue, &controllerInput);
+        }
+
+        BYTE leftTriggerValue = gamepad->bLeftTrigger;
+        BYTE rightTriggerValue = gamepad->bRightTrigger;
+
+        SHORT thumbLeftPosX = gamepad->sThumbLX;
+        SHORT thumbLeftPosY = gamepad->sThumbLY;
+        SHORT thumbRightPosX = gamepad->sThumbRX;
+        SHORT thumbRightPosY = gamepad->sThumbRY;
+
+        Input controllerInput = {};
+        controllerInput.analog = {thumbLeftPosX, thumbLeftPosY, thumbRightPosX,
+                                  thumbRightPosY};
+        controllerInput.isAnalog = 1;
+        AddInputList(inputQueue, &controllerInput);
+      } else {
+        // Controller is not connected
+      }
+    }
+  
+}
+
 internal LRESULT CALLBACK Win32MainWindowCallback(HWND hWindow, UINT message,
                                                   WPARAM wParam,
                                                   LPARAM lParam) {
@@ -546,6 +642,8 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   LARGE_INTEGER lastCounter = Win32GetTimeCounter();
   uint64_t lastCycle = __rdtsc();
 
+  ThreadContext thread = {};
+
   GameMemory gameMemory = {};
   gameMemory.permanentMemorySize = MegaByte(2);
   gameMemory.transientMemorySize = GigaByte(2);
@@ -613,84 +711,28 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
                                      &platformLayerState, &gameMemory);
         break;
       }
+
+      case WM_MOUSEMOVE:
+      case WM_LBUTTONDOWN:
+      case WM_LBUTTONUP:
+      case WM_RBUTTONDOWN:
+      case WM_RBUTTONUP:
+      case WM_MBUTTONDOWN:
+      case WM_MBUTTONUP:
+      case WM_XBUTTONDOWN:
+      case WM_XBUTTONUP: {
+        Win32ProcessMouseMessages(msg.wParam, msg.lParam, inputQueue,
+                                  &platformLayerState, &gameMemory);
+        break;
+      }
       default:
         DispatchMessage(&msg);
         break;
       }
     }
 
-    // Input loop
-    DWORD dwResult;
-    for (DWORD i = 0; i < XUSER_MAX_COUNT; i++) {
-      XINPUT_STATE state;
-      ZeroMemory(&state, sizeof(XINPUT_STATE));
+    Win32ProcessControllerMessages(inputQueue);
 
-      // Simply get the state of the controller from XInput.
-      dwResult = Win32XInputGetState(i, &state);
-
-      // WoooW !!!
-      // XINPUT_VIBRATION vibration;
-      // vibration.wLeftMotorSpeed = 0xFFFF;
-      // vibration.wRightMotorSpeed = 0xFFF;
-      // Win32XInputSetState(i, &vibration);
-
-      if (dwResult == ERROR_SUCCESS) {
-        // Controller is connected
-        DWORD stateIndex = state.dwPacketNumber;
-        XINPUT_GAMEPAD *gamepad = &state.Gamepad;
-
-        WORD isUpPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_UP);
-        WORD isDownPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_DOWN);
-        WORD isLeftPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_LEFT);
-        WORD isRightPressed = (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_RIGHT);
-        WORD isStartPressed = (gamepad->wButtons & XINPUT_GAMEPAD_START);
-        WORD isBackPressed = (gamepad->wButtons & XINPUT_GAMEPAD_BACK);
-        WORD isLeftShoulderPressed =
-            (gamepad->wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER);
-        WORD isrightShoulderPressed =
-            (gamepad->wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER);
-
-        WORD isAPressed = (gamepad->wButtons & XINPUT_GAMEPAD_A);
-        if (isAPressed) {
-          Input controllerInput = {CONTROLLER_A, 1};
-          AddInputList(inputQueue, &controllerInput);
-        }
-
-        WORD isBPressed = (gamepad->wButtons & XINPUT_GAMEPAD_B);
-        if (isBPressed) {
-          Input controllerInput = {CONTROLLER_B, 1};
-          AddInputList(inputQueue, &controllerInput);
-        }
-
-        WORD isXPressed = (gamepad->wButtons & XINPUT_GAMEPAD_X);
-        if (isXPressed) {
-          Input controllerInput = {CONTROLLER_X, 1};
-          AddInputList(inputQueue, &controllerInput);
-        }
-
-        WORD isYPressed = (gamepad->wButtons & XINPUT_GAMEPAD_Y);
-        if (isYPressed) {
-          Input controllerInput = {CONTROLLER_Y, 1};
-          AddInputList(inputQueue, &controllerInput);
-        }
-
-        BYTE leftTriggerValue = gamepad->bLeftTrigger;
-        BYTE rightTriggerValue = gamepad->bRightTrigger;
-
-        SHORT thumbLeftPosX = gamepad->sThumbLX;
-        SHORT thumbLeftPosY = gamepad->sThumbLY;
-        SHORT thumbRightPosX = gamepad->sThumbRX;
-        SHORT thumbRightPosY = gamepad->sThumbRY;
-
-        Input controllerInput = {};
-        controllerInput.analog = {thumbLeftPosX, thumbLeftPosY, thumbRightPosX,
-                                  thumbRightPosY};
-        controllerInput.isAnalog = 1;
-        AddInputList(inputQueue, &controllerInput);
-      } else {
-        // Controller is not connected
-      }
-    }
 
     FILETIME newWriteTime = Win32GetFileWriteTime(gameCodeFileName);
     if (CompareFileTime(&gameCode.lastWriteTime, &newWriteTime)) {
@@ -724,7 +766,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
     }
 
     gameCode.GameUpdate(&platformDependencies, &gameMemory, inputQueue,
-                        &gameBitmap, &soundBuffer);
+                        &gameBitmap, &soundBuffer, &thread);
 
     float targetMSPerFrame = 1000.0f * 1.0f / g_targetFPS;
     float gameLoopTimeElapsedMs =

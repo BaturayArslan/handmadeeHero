@@ -1,10 +1,10 @@
 #ifndef _SIMU_H
 #define _SIMU_H
 
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
 
 #include "list.h"
 #include "utils.h"
@@ -27,8 +27,17 @@
 #define CONTROLLER_LEFT_THUMB_DEADZONE 7849
 #define CONTROLLER_RIGHT_THUMB_DEADZONE 8689
 #define CONTROLLER_TRIGGER_THRESHOLD 30
+
 #define SPACE_KEY 0x20
 
+enum MouseModifiers : uint8_t {
+  MOUSE_MODIFIER_NONE = 0,
+  MOUSE_MODIFIER_LBUTTON = (1 << 0),
+  MOUSE_MODIFIER_RBUTTON = (1 << 1),
+  MOUSE_MODIFIER_MBUTTON = (1 << 2),
+  MOUSE_MODIFIER_CONTROL = (1 << 3),
+  MOUSE_MODIFIER_SHIFT = (1 << 4),
+};
 
 /*
     Things that the game provides to the platform layer.
@@ -46,7 +55,27 @@ struct GameSoundBuffer {
   uint32_t sampleRate;
 };
 
+struct MouseInput {};
+
+struct KeyboardInput {};
+
+struct ControllerInput {};
+
+enum InputTypes {
+  INPUT_TYPE_NONE = 0,
+  INPUT_TYPE_KEYBOARD,
+  INPUT_TYPE_MOUSE,
+  INPUT_TYPE_CONTROLLER,
+};
+
 struct Input {
+  MouseInput mouse;
+  KeyboardInput keyboard;
+  ControllerInput controller;
+  InputTypes inputType;
+};
+
+struct InputOld {
   union {
     struct {
       uint32_t key;
@@ -67,7 +96,7 @@ DEFINE_LIST(Input, Input)
 struct GameState {
   uint32_t offsetX;
   uint32_t offsetY;
-  
+
   uint32_t playerX;
   uint32_t playerY;
   float jumpTimer;
@@ -81,6 +110,10 @@ struct GameMemory {
   uint8_t isInited;
 };
 
+struct ThreadContext {
+  int placeHolder;
+};
+
 /*
     Things  that platform layer provides to the game.
 */
@@ -91,15 +124,20 @@ struct FileReadResult {
   uint32_t size;
 };
 
-FileReadResult DebugPlatformReadEntireFile(const char *fileName);
-typedef FileReadResult debug_platform_read_entire_file(const char *fileName);
+FileReadResult DebugPlatformReadEntireFile(const char *fileName,
+                                           ThreadContext *thread);
+typedef FileReadResult debug_platform_read_entire_file(const char *fileName,
+                                                       ThreadContext *thread);
 
-void DebugPlatformFreeFileMemory(FileReadResult *p_result);
-typedef void debug_platform_free_file_memory(FileReadResult *p_result);
+void DebugPlatformFreeFileMemory(FileReadResult *p_result,
+                                 ThreadContext *thread);
+typedef void debug_platform_free_file_memory(FileReadResult *p_result,
+                                             ThreadContext *thread);
 
-bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size);
+bool DebugPlatformWriteFile(const char *fileName, void *buffer, uint32_t size,
+                            ThreadContext *thread);
 typedef bool debug_platform_write_file(const char *fileName, void *buffer,
-                                       uint32_t size);
+                                       uint32_t size, ThreadContext *thread);
 
 struct PlatformDependencies {
   debug_platform_read_entire_file *DebugPlatformReadEntireFile;
@@ -112,22 +150,22 @@ struct PlatformDependencies {
     Things that game provides to platform layer.
 */
 
-//Warning(Baturay):: Don't use something causes InputList to trigger malloc/free. It would
-// crash because of the hotreload feature and -MT flag. -MT will cause .exe and .dll to have
-// different copy/state of CRT so that free/malloc would lead to crash.
+// Warning(Baturay):: Don't use something causes InputList to trigger
+// malloc/free. It would
+//  crash because of the hotreload feature and -MT flag. -MT will cause .exe and
+//  .dll to have different copy/state of CRT so that free/malloc would lead to
+//  crash.
 #define GAME_UPDATE(name)                                                      \
-  void name(PlatformDependencies *platformDependencies, GameMemory *gameMemory, \
-            InputList *inputQueue, GameBitmap *bitmap,                         \
-            GameSoundBuffer *soundBuffer)
+  void name(PlatformDependencies *platformDependencies,                        \
+            GameMemory *gameMemory, InputList *inputQueue, GameBitmap *bitmap, \
+            GameSoundBuffer *soundBuffer, ThreadContext *thread)
 typedef GAME_UPDATE(game_update);
 GAME_UPDATE(GameUpdateStub) {}
-
-
 
 /*
     Things  that internal to game.cpp
 */
-void GenerateGraphics(GameBitmap *bitmap, GameState* gameState);
+void GenerateGraphics(GameBitmap *bitmap, GameState *gameState);
 void GenerateSound(GameSoundBuffer *soundBuffer);
 
 #endif

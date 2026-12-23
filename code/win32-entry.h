@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <windows.h>
+#include <windowsx.h>
 #include <xaudio2.h>
 #include <xinput.h>
 
