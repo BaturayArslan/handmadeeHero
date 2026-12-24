@@ -9,7 +9,7 @@ extern "C" GAME_UPDATE(GameUpdate) {
       if (!gameMemory->isInited) {
     const char *fileName = __FILE__;
     FileReadResult fileReadResult =
-      platformDependencies->DebugPlatformReadEntireFile(fileName, thread);
+        platformDependencies->DebugPlatformReadEntireFile(fileName, thread);
     platformDependencies->DebugPlatformWriteFile(
         "C:/Users/batur/AppData/Roaming/handmadeHero/data/test.txt",
         fileReadResult.content, fileReadResult.size, thread);
@@ -20,39 +20,47 @@ extern "C" GAME_UPDATE(GameUpdate) {
   Input input = {};
   ReverseInputList(inputQueue);
   while (PopInputList(inputQueue, &input)) {
-    if (!input.isAnalog && input.isPressed) {
-      if (input.digital.key == 'A') {
+    if (input.inputType == INPUT_TYPE_KEYBOARD) {
+      KeyboardInput kInput = input.type.keyboard;
+      uint32_t key = kInput.key;
+
+      if (key == 'A') {
         gameState->offsetX += 10;
         gameState->playerX -= 20;
       }
-      if (input.digital.key == 'S') {
+      if (key == 'S') {
         gameState->offsetY -= 10;
         gameState->playerY += 20;
       }
-      if (input.digital.key == 'D') {
+      if (key == 'D') {
         gameState->offsetX -= 10;
         gameState->playerX += 20;
       }
-      if (input.digital.key == 'W') {
+      if (key == 'W') {
         gameState->offsetY += 10;
         gameState->playerY -= 20;
       }
-      if (input.digital.key == SPACE_KEY) {
+      if (key == KEYBOARD_SPACE_KEY) {
         gameState->jumpTimer = 2.0f * PI;
       }
 
-      if (input.isAnalog) {
-        if (input.analog.LThumbPosX > CONTROLLER_LEFT_THUMB_DEADZONE) {
-          gameState->offsetX++;
-        } else if (input.analog.LThumbPosX < -CONTROLLER_LEFT_THUMB_DEADZONE) {
-          gameState->offsetX--;
-        }
+    } else if (input.inputType == INPUT_TYPE_MOUSE) {
+      MouseInput mInput = input.type.mouse;
+      RenderPlayer(bitmap, mInput.mouseX, mInput.mouseY);
 
-        if (input.analog.LThumbPosY > CONTROLLER_LEFT_THUMB_DEADZONE) {
-          gameState->offsetY--;
-        } else if (input.analog.LThumbPosY < -CONTROLLER_LEFT_THUMB_DEADZONE) {
-          gameState->offsetY++;
-        }
+    } else if (input.inputType == INPUT_TYPE_CONTROLLER) {
+      ControllerInput cInput = input.type.controller;
+
+      if (cInput.LThumbPosX > CONTROLLER_LEFT_THUMB_DEADZONE) {
+        gameState->offsetX++;
+      } else if (cInput.LThumbPosX < -CONTROLLER_LEFT_THUMB_DEADZONE) {
+        gameState->offsetX--;
+      }
+
+      if (cInput.LThumbPosY > CONTROLLER_LEFT_THUMB_DEADZONE) {
+        gameState->offsetY--;
+      } else if (cInput.LThumbPosY < -CONTROLLER_LEFT_THUMB_DEADZONE) {
+        gameState->offsetY++;
       }
     }
   }
@@ -64,6 +72,13 @@ extern "C" GAME_UPDATE(GameUpdate) {
 
   GenerateGraphics(bitmap, gameState);
   // GenerateSound(soundBuffer);
+  if (input.inputType == INPUT_TYPE_MOUSE) {
+    MouseInput mInput = input.type.mouse;
+    if ((mInput.modifiers & MOUSE_MODIFIER_LBUTTON)) {
+      gameState->playerX = mInput.mouseX;
+      gameState->playerY = mInput.mouseY;
+    }
+  }
 }
 
 void RenderBackGroundGradient(GameBitmap *bitmap, uint32_t offsetX,

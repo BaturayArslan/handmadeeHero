@@ -9,26 +9,23 @@
 #include "list.h"
 #include "utils.h"
 
-/* #define CONTROLLER_DPAD_UP          0x0001 */
-/* #define CONTROLLER_DPAD_DOWN        0x0002 */
-/* #define CONTROLLER_DPAD_LEFT        0x0004 */
-/* #define CONTROLLER_DPAD_RIGHT       0x0008 */
-/* #define CONTROLLER_START            0x0010 */
-/* #define CONTROLLER_BACK             0x0020 */
-/* #define CONTROLLER_LEFT_THUMB       0x0040 */
-/* #define CONTROLLER_RIGHT_THUMB      0x0080 */
-#define CONTROLLER_LEFT_SHOULDER 0x1000
-#define CONTROLLER_RIGHT_SHOULDER 0x2000
-#define CONTROLLER_A 0x3000
-#define CONTROLLER_B 0x4000
-#define CONTROLLER_X 0x5000
-#define CONTROLLER_Y 0x6000
-
-#define CONTROLLER_LEFT_THUMB_DEADZONE 7849
-#define CONTROLLER_RIGHT_THUMB_DEADZONE 8689
-#define CONTROLLER_TRIGGER_THRESHOLD 30
-
-#define SPACE_KEY 0x20
+enum ControllerButtons : uint16_t {
+  CONTROLLER_NONE = 0,
+  CONTROLLER_BUTTON_A = (1 << 0),
+  CONTROLLER_BUTTON_B = (1 << 1),
+  CONTROLLER_BUTTON_X = (1 << 2),
+  CONTROLLER_BUTTON_Y = (1 << 3),
+  CONTROLLER_LEFT_SHOULDER = (1 << 4),
+  CONTROLLER_RIGHT_SHOULDER = (1 << 5),
+  CONTROLLER_DPAD_UP = (1 << 6),
+  CONTROLLER_DPAD_DOWN = (1 << 7),
+  CONTROLLER_DPAD_LEFT = (1 << 8),
+  CONTROLLER_DPAD_RIGHT = (1 << 9),
+  CONTROLLER_START = (1 << 10),
+  CONTROLLER_BACK = (1 << 11),
+  CONTROLLER_LEFT_THUMB = (1 << 12),
+  CONTROLLER_RIGHT_THUMB = (1 << 13),
+};
 
 enum MouseModifiers : uint8_t {
   MOUSE_MODIFIER_NONE = 0,
@@ -38,6 +35,15 @@ enum MouseModifiers : uint8_t {
   MOUSE_MODIFIER_CONTROL = (1 << 3),
   MOUSE_MODIFIER_SHIFT = (1 << 4),
 };
+
+enum KeyboardKeys {
+  KEYBOARD_NONE = 0,
+  KEYBOARD_SPACE_KEY = 0x20,
+};
+
+#define CONTROLLER_LEFT_THUMB_DEADZONE 7849
+#define CONTROLLER_RIGHT_THUMB_DEADZONE 8689
+#define CONTROLLER_TRIGGER_THRESHOLD 30
 
 /*
     Things that the game provides to the platform layer.
@@ -55,11 +61,24 @@ struct GameSoundBuffer {
   uint32_t sampleRate;
 };
 
-struct MouseInput {};
+struct MouseInput {
+  int mouseX;
+  int mouseY;
+  int scrollDelta;
+  uint8_t modifiers;
+};
 
-struct KeyboardInput {};
+struct KeyboardInput {
+  uint32_t key;
+};
 
-struct ControllerInput {};
+struct ControllerInput {
+  uint32_t button;
+  int16_t LThumbPosX;
+  int16_t LThumbPosY;
+  int16_t RThumbPosX;
+  int16_t RThumbPosY;
+};
 
 enum InputTypes {
   INPUT_TYPE_NONE = 0,
@@ -69,9 +88,11 @@ enum InputTypes {
 };
 
 struct Input {
-  MouseInput mouse;
-  KeyboardInput keyboard;
-  ControllerInput controller;
+  union {
+    MouseInput mouse;
+    KeyboardInput keyboard;
+    ControllerInput controller;
+  } type;
   InputTypes inputType;
 };
 
@@ -167,5 +188,6 @@ GAME_UPDATE(GameUpdateStub) {}
 */
 void GenerateGraphics(GameBitmap *bitmap, GameState *gameState);
 void GenerateSound(GameSoundBuffer *soundBuffer);
+void RenderPlayer(GameBitmap *bitmap, uint32_t playerX, uint32_t playerY);
 
 #endif
