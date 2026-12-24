@@ -70,6 +70,7 @@ struct MouseInput {
 
 struct KeyboardInput {
   uint32_t key;
+  uint8_t isDown;
 };
 
 struct ControllerInput {
@@ -96,22 +97,6 @@ struct Input {
   InputTypes inputType;
 };
 
-struct InputOld {
-  union {
-    struct {
-      uint32_t key;
-      uint32_t button;
-    } digital;
-    struct {
-      int16_t LThumbPosX;
-      int16_t LThumbPosY;
-      int16_t RThumbPosX;
-      int16_t RThumbPosY;
-    } analog;
-  };
-  uint8_t isAnalog;
-  uint8_t isPressed;
-};
 DEFINE_LIST(Input, Input)
 
 struct GameState {
@@ -121,6 +106,11 @@ struct GameState {
   uint32_t playerX;
   uint32_t playerY;
   float jumpTimer;
+
+  uint8_t moveUp;
+  uint8_t moveDown;
+  uint8_t moveRight;
+  uint8_t moveLeft;
 };
 
 struct GameMemory {

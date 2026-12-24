@@ -23,24 +23,22 @@ extern "C" GAME_UPDATE(GameUpdate) {
     if (input.inputType == INPUT_TYPE_KEYBOARD) {
       KeyboardInput kInput = input.type.keyboard;
       uint32_t key = kInput.key;
+      uint8_t isDown = kInput.isDown;
 
-      if (key == 'A') {
-        gameState->offsetX += 10;
-        gameState->playerX -= 20;
+      if (key == 'W') {
+        gameState->moveUp = isDown;
       }
       if (key == 'S') {
-        gameState->offsetY -= 10;
-        gameState->playerY += 20;
+        gameState->moveDown = isDown;
+      }
+      if (key == 'A') {
+        gameState->moveLeft = isDown;
       }
       if (key == 'D') {
-        gameState->offsetX -= 10;
-        gameState->playerX += 20;
+        gameState->moveRight = isDown;
       }
-      if (key == 'W') {
-        gameState->offsetY += 10;
-        gameState->playerY -= 20;
-      }
-      if (key == KEYBOARD_SPACE_KEY) {
+
+      if (key == KEYBOARD_SPACE_KEY && isDown) {
         gameState->jumpTimer = 2.0f * PI;
       }
 
@@ -65,6 +63,19 @@ extern "C" GAME_UPDATE(GameUpdate) {
     }
   }
 
+  if (gameState->moveUp) {
+    gameState->playerY -= 4;
+  }
+  if (gameState->moveDown) {
+    gameState->playerY += 4;
+  }
+  if (gameState->moveLeft) {
+    gameState->playerX -= 4;
+  }
+  if (gameState->moveRight) {
+    gameState->playerX += 4;
+  }
+  
   if (gameState->jumpTimer > 0.0f) {
     gameState->playerY += (uint32_t)(10.0f * sinf(gameState->jumpTimer));
     gameState->jumpTimer -= 0.60f;

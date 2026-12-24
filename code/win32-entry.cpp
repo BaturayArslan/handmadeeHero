@@ -439,20 +439,22 @@ internal void Win32ProcessKeyboardMessages(
     WPARAM wparam, LPARAM lparam, InputList *inputQueue,
     PlatformLayerState *platformLayerState, GameMemory *gameMemory) {
   uint64_t VKCode = wparam;
-  // 11(repeated up), 10(released -never getting this because of the
-  // api-), 01(repated down), 00(pressed)
-  bool isUp = ((lparam & (1 << 31)) != 0);
-  if (isUp == false) {
+  // 11(repeated down), 10 (falling edge transition), 01(raising edge
+  // transition), 11(repeadted up)
+  bool isDown = ((lparam & (1 << 31)) == 0);
+  bool wasDown = ((lparam & (1 << 30)) != 0);
+  if (isDown != wasDown) { // Ignores windows auto-repeat
     Input input = {};
     input.inputType = INPUT_TYPE_KEYBOARD;
 
     KeyboardInput keyboardInput = {};
     keyboardInput.key = (uint32_t)VKCode;
+    keyboardInput.isDown = isDown;
 
     input.type.keyboard = keyboardInput;
     AddInputList(inputQueue, &input);
 
-    if (keyboardInput.key == 'L') {
+    if (keyboardInput.key == 'L' && keyboardInput.isDown) {
       if (!platformLayerState->isInputRecording) {
         Win32RecordGameState(gameMemory);
         Win32StartInputRecording(platformLayerState);
@@ -461,7 +463,7 @@ internal void Win32ProcessKeyboardMessages(
       }
     }
 
-    if (keyboardInput.key == 'P') {
+    if (keyboardInput.key == 'P' && keyboardInput.isDown) {
       if (!platformLayerState->isInputPlaying) {
         Win32StartInputPlaying(platformLayerState, gameMemory);
       } else {
@@ -571,7 +573,7 @@ internal void Win32ProcessControllerMessages(InputList *inputQueue) {
       controllerInput.LThumbPosX = thumbLeftPosX;
       controllerInput.LThumbPosY = thumbLeftPosY;
       controllerInput.RThumbPosX = thumbRightPosX;
-      controllerInput.LThumbPosY = thumbRightPosY;
+      controllerInput.RThumbPosY = thumbRightPosY;
 
       input.type.controller = controllerInput;
       AddInputList(inputQueue, &input);
@@ -722,7 +724,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
   InputList *inputQueue = MakeInputList(10);
   while (g_running) {
     while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
-      TranslateMessage(&msg);
+
       switch (msg.message) {
       case WM_KEYDOWN:
       case WM_KEYUP:
@@ -747,6 +749,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
         break;
       }
       default:
+        TranslateMessage(&msg);
         DispatchMessage(&msg);
         break;
       }
@@ -785,6 +788,7 @@ int APIENTRY wWinMain(HINSTANCE hInst, HINSTANCE hinstprev, PWSTR cmdline,
       Win32PlayInput(&platformLayerState, inputQueue, &gameMemory);
     }
 
+    PrintDebugString("Length of inputQueue", inputQueue->_length);
     gameCode.GameUpdate(&platformDependencies, &gameMemory, inputQueue,
                         &gameBitmap, &soundBuffer, &thread);
 
